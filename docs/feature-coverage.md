@@ -55,8 +55,8 @@ Blocked, and by what
 | External commands (`^grep`, `complete`, `exec`) | No processes in a browser.                                                | No. Fundamental.                                                                                                                                     |
 | Plugins (`polars`, `nu_plugin_formats`, …)      | Plugins *are* subprocesses.                                               | No, not without a wholly different plugin transport.                                                                                                 |
 | `http get` / `post`                             | No sockets.                                                               | **Yes, partly** — see [http-over-fetch.md](http-over-fetch.md). Bounded by CORS forever.                                                             |
-| `par-each`                                      | No threads; rayon cannot build a pool.                                    | Only with `SharedArrayBuffer` + worker threads, which needs cross-origin isolation. `each` does the same work in order.                              |
-| `job spawn`                                     | Registered but needs threads, so it fails at runtime.                     | Same as `par-each`. Arguably it should be unregistered rather than fail.                                                                             |
+| `par-each`                                      | No threads; rayon cannot build a pool.                                    | Only with real wasm threads — see [threads.md](threads.md). `each` does the same work in order.                                                        |
+| `job spawn`                                     | Registered but needs threads, so it fails at runtime.                     | Same as `par-each` — see [threads.md](threads.md). It fails clearly ("Failed to spawn thread for job / Unsupported"), so leaving it registered is fine. |
 | `explore` (the TUI data browser)                | crossterm, and a terminal to draw in.                                     | Not as-is. A browser equivalent would be a *reimplementation*, which is exactly what this project avoids.                                            |
 | `input`, `input list`, `term size`, `clear`     | Same — a terminal.                                                        | A host-provided prompt could back `input`; the rest are meaningless here.                                                                            |
 | `watch`                                         | notify-debouncer-full does not build for wasm.                            | Possible against the virtual filesystem, but it would need a fresh implementation.                                                                   |
@@ -71,11 +71,11 @@ Things worth doing next, in order
 
 1. **Add examples for what already works.** `overlay use`, `detect columns`, `ansi`,
    `view source` — the cheapest coverage on this list, no engine work at all.
-2. **Unregister `job spawn`** or give it the same clear message `run-external` has.
-   A command that is registered and then fails at runtime with "operation not
-   supported" is worse than one that is honestly absent — that exact shape of
-   confusion is what made the old build's "external commands are not available"
-   message so misleading.
+2. ~~Unregister `job spawn`.~~ **Withdrawn.** That recommendation was written
+   against the old `Debug`-form errors, where it surfaced as a bare "I/O error".
+   With real error rendering it now says "Failed to spawn thread for job /
+   Unsupported", pointing at the command — which is honest and clear, and better
+   than the command being mysteriously absent.
 3. **Improve the `run-external` message for typos.** `strlength` currently reports
    "External commands are not available in the browser"; the local `nu` says
    "Command `strlength` not found. Did you mean `length`?", which is far more useful
