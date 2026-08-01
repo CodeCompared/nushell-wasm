@@ -6,6 +6,22 @@ import { GROUPS, PLAYGROUND, SEED_FILES } from "./examples.js";
 const status = document.getElementById("status");
 const fileTree = document.getElementById("file-tree");
 
+/// The modifier this machine's keyboard actually has.
+///
+/// Apple hardware means Command; Windows, Linux and the BSDs mean Control. The
+/// shortcut itself accepts either — only the label changes, because showing
+/// someone a key their keyboard does not have is worse than showing nothing.
+///
+/// `userAgentData` reports "macOS"; the older `platform` reports "MacIntel" —
+/// and so does an iPad since iPadOS 13, unless the browser is in mobile mode, in
+/// which case it says "iPad". Every Apple platform is matched: any keyboard
+/// paired with one of them has a Command key and no Control-Enter convention.
+const RUN_MODIFIER = /mac|iphone|ipad|ipod/i.test(
+    navigator.userAgentData?.platform ?? navigator.platform ?? "",
+)
+    ? "⌘"
+    : "Ctrl";
+
 let nushell;
 
 /// Builds one runnable example: source, a Run button, and somewhere for output.
@@ -34,7 +50,7 @@ function buildExample(container, { label, source }) {
 
     const hint = document.createElement("span");
     hint.className = "hint";
-    hint.textContent = "editable — ⌘/Ctrl + Enter";
+    hint.textContent = `editable — ${RUN_MODIFIER} + Enter`;
 
     const output = document.createElement("pre");
     output.className = "output";
