@@ -21,7 +21,7 @@ use nu_protocol::{
     ast::Block,
     debugger::WithoutDebug,
     engine::{EngineState, Stack, StateWorkingSet},
-    PipelineData, Span, Value,
+    IntoValue, PipelineData, Span, Value,
 };
 
 /// Everything `print` (and the final pipeline value) has written during the current
@@ -214,6 +214,14 @@ impl Engine {
         for (name, value) in initial_environment_variables() {
             engine_state.add_env_var(name, Value::string(value, Span::unknown()));
         }
+
+        // `$env.config` — the shell's own settings, readable and writable as ordinary
+        // data, which is one of the things Nushell is liked for. The engine already
+        // knows how to fold an assignment to it back into the real `Config`; nothing
+        // was putting the starting value there, so `$env.config.table.mode` was a
+        // "cannot find column 'config'" error here while working under `nu`.
+        let config = (*engine_state.config).clone().into_value(Span::unknown());
+        engine_state.add_env_var("config".into(), config);
 
         // NOTE: `$nu` is deliberately NOT populated, and it cannot be.
         //

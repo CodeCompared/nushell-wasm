@@ -102,6 +102,7 @@ export const GROUPS = [
             { label: "So do durations", source: `2hr + 30min\n1day / 3\n(90sec | into duration)` },
             { label: "Conversions are explicit", source: `"42" | into int\n1699_000_000 | into datetime | format date "%Y-%m-%d"\n0x[68 69] | decode utf-8` },
             { label: "Ranges and generators", source: "1..10 | where ($it mod 3) == 0\nseq char a e\n(generate {|n| if $n <= 20 { {out: $n, next: ($n * 2)} }} 1)" },
+            { label: "The shell's own settings are data", source: `$env.config.table.mode = "light"\n$env.config.table.index_mode = "never"\n\n[[server, region]; [alpha, us-east] [beta, eu-west]]` },
         ],
     },
     {

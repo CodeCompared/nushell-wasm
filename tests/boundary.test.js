@@ -65,6 +65,22 @@ describe("the WebAssembly boundary", () => {
         const nushell = await loadNushell();
         const result = nushell.runCode("$env | columns | sort | str join ' '");
 
-        assert.equal(result.output.trimEnd(), "HOME PWD");
+        // `config` is the shell's own settings, which nu keeps in `$env` alongside
+        // everything the process was started with.
+        assert.equal(result.output.trimEnd(), "HOME PWD config");
+    });
+
+    it("exposes the shell's settings as data, and acts on changes to them", async () => {
+        const nushell = await loadNushell();
+
+        assert.equal(nushell.runCode("$env.config.table.mode").output.trimEnd(), "rounded");
+
+        // Assigning to `$env.config` has to reach the real `Config`, not just the
+        // record: this is a table drawn without its index column.
+        const rendered = nushell.runCode(
+            "$env.config.table.index_mode = 'never'\n[[a b]; [1 2]]",
+        );
+        assert.equal(rendered.ok, true, rendered.error);
+        assert.ok(!rendered.output.includes("#"), "the index column is still there");
     });
 });
