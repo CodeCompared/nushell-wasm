@@ -36,7 +36,7 @@ const EXAMPLES = [
 ];
 
 describe("the demo page examples", () => {
-    for (const { group, label, source } of EXAMPLES) {
+    for (const { group, label, source, expectFailure } of EXAMPLES) {
         it(`${group}: ${label}`, { skip: available ? false : "nu is not installed" }, async () => {
             const nushell = await loadNushell(SEED_FILES);
             const directory = writeSeedFiles(SEED_FILES);
@@ -44,6 +44,15 @@ describe("the demo page examples", () => {
             try {
                 const browser = nushell.runCode(source);
                 const local = runLocalNushell(source, directory);
+
+                if (expectFailure) {
+                    // The example exists to show an error report, so the report is
+                    // what has to match — that is the thing being demonstrated.
+                    assert.equal(local.ok, false, "this example was supposed to fail");
+                    assert.equal(browser.ok, false, "this example was supposed to fail");
+                    assert.equal(browser.error.trimEnd(), local.error.trimEnd());
+                    return;
+                }
 
                 assert.ok(local.ok, `the local nu could not run this example: ${local.error}`);
                 assert.ok(

@@ -107,7 +107,7 @@ let cachedModule;
 /// The compiled module is cached across calls — compiling twenty megabytes of
 /// WebAssembly for every test would dominate the run — but each engine gets its own
 /// instance and therefore its own filesystem and its own memory.
-export async function loadNushell(files = SEED_FILES) {
+export async function loadNushell(files = SEED_FILES, { color = false } = {}) {
     if (cachedModule === undefined) {
         cachedModule = await WebAssembly.compile(await readFile(WASM_PATH));
     }
@@ -115,8 +115,15 @@ export async function loadNushell(files = SEED_FILES) {
     return createNushell({
         wasm: cachedModule,
         files,
+        color,
         onDiagnostic(text) {
             throw new Error(`the WebAssembly module wrote to stderr: ${text}`);
         },
     });
+}
+
+/// Removes ANSI escapes, for comparing colored output against uncolored.
+export function stripAnsi(text) {
+    // eslint-disable-next-line no-control-regex
+    return text.replace(/\u001b\[[0-9;:]*[a-zA-Z]/g, "");
 }

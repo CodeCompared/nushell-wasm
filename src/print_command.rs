@@ -54,23 +54,27 @@ impl Command for Print {
 
         // `--raw` is `PipelineData::print_raw`, which never goes through `table`; a
         // value written that way always gets its line ending.
-        let render = |value: Value, stack: &mut Stack| -> crate::Rendering {
+        let render = |value: Value, stack: &mut Stack| -> Result<crate::Rendering, ShellError> {
             if raw {
-                crate::Rendering {
+                Ok(crate::Rendering {
                     text: value.to_expanded_string("\n", &engine_state.config),
                     needs_line_ending: true,
-                }
+                })
             } else {
                 crate::render_pipeline(engine_state, stack, PipelineData::value(value, None))
             }
         };
 
-        let emit = |value: Value, stack: &mut Stack| {
-            let rendered = render(value, stack);
+        // A failure while rendering propagates, as it does from the real `print`:
+        // the value being printed can be a lazy stream that only errors once it is
+        // pulled on.
+        let emit = |value: Value, stack: &mut Stack| -> Result<(), ShellError> {
+            let rendered = render(value, stack)?;
             crate::push_output(&rendered.text);
             if rendered.needs_line_ending && !no_newline {
                 crate::push_line_ending();
             }
+            Ok(())
         };
 
         if arguments.is_empty() {
@@ -78,12 +82,12 @@ impl Command for Print {
             if !matches!(input, PipelineData::Empty) {
                 let value = input.into_value(call.head)?;
                 if !matches!(value, Value::Nothing { .. }) {
-                    emit(value, stack);
+                    emit(value, stack)?;
                 }
             }
         } else {
             for value in arguments {
-                emit(value, stack);
+                emit(value, stack)?;
             }
         }
 

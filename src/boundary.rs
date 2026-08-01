@@ -36,6 +36,18 @@ pub unsafe extern "C" fn nushell_release(pointer: *mut u8, length: usize) {
     }
 }
 
+/// Turns ANSI escapes in the output on (non-zero) or off (zero).
+///
+/// Off is the default and is what a host that shows plain text wants. A host that
+/// can render escapes gets what a terminal shows: gray table gridlines, colored
+/// headers, and errors drawn with rules and underlines. Call it before the first
+/// `nushell_run` — changing it later discards the cached engine and pays for the
+/// standard library to be parsed again.
+#[no_mangle]
+pub extern "C" fn nushell_set_ansi_coloring(enabled: i32) {
+    crate::set_ansi_coloring(enabled != 0);
+}
+
 /// Evaluates a snippet.
 ///
 /// `pointer`/`length` describe UTF-8 source. The return value is the offset of a

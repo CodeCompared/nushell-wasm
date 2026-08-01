@@ -34,7 +34,10 @@ export const GROUPS = [
             { label: "Open a CSV as a table", source: "open servers.csv" },
             { label: "Query it", source: "open servers.csv | where memory > 16 | select name region" },
             { label: "Open JSON and reach into it", source: "open settings.json | get plugins" },
-            { label: "Write a file, then read it back", source: `open servers.csv\n| where region == "eu-west"\n| to json\n| save europe.json\n\nopen europe.json` },
+            // `--force` is not decoration: `save` refuses to clobber an existing
+            // file, exactly as it does in a terminal, so without it this example
+            // errors the second time anyone presses Run.
+            { label: "Write a file, then read it back", source: `open servers.csv\n| where region == "eu-west"\n| to json\n| save --force europe.json\n\nopen europe.json` },
             { label: "Make a directory and move a file into it", source: "mkdir archive\ncp readme.md archive/readme.md\nls archive" },
             { label: "Walk into a subdirectory", source: "cd logs\nls | get name" },
             { label: "Glob for files", source: "glob **/*.log | each { path basename }" },
@@ -63,18 +66,42 @@ export const GROUPS = [
             { label: "JSON to a table", source: `'[{"id":1,"tag":"a"},{"id":2,"tag":"b"}]' | from json` },
             { label: "Table to TOML", source: "{server: {host: localhost, port: 8080}} | to toml" },
             { label: "Round-trip through nuon", source: "[[a b]; [1 2]] | to nuon | from nuon" },
+            { label: "Markdown out", source: "open servers.csv | select name region | to md" },
         ],
     },
     {
         title: "The language",
         blurb: "Closures, typed signatures, modules, pattern matching, error handling.",
         examples: [
-            { label: "A custom command", source: `def greet [name: string, --loud] {\n    let greeting = $"hello ($name)"\n    if $loud { $greeting | str upcase } else { $greeting }\n}\n\ngreet nushell --loud` },
+            { label: "A custom command", source: `def greet [name: string, --loud] {\n    let greeting = $"hello ($name)"\n    if $loud { $greeting | str uppercase } else { $greeting }\n}\n\ngreet nushell --loud` },
             { label: "Closures", source: "let double = { |n| $n * 2 }\n1..5 | each $double" },
             { label: "Pattern matching", source: `def describe [value] {\n    match $value {\n        0 => "zero",\n        $n if $n < 0 => "negative",\n        _ => "positive",\n    }\n}\n\n[-3 0 7] | each { describe $in }` },
             { label: "Modules", source: `module math_extra {\n    export def cube [n: int] { $n ** 3 }\n}\n\nuse math_extra\n1..4 | each { math_extra cube $in }` },
             { label: "Errors are values", source: `try {\n    error make {msg: "something went wrong"}\n} catch { |failure|\n    $"caught: ($failure.msg)"\n}` },
             { label: "The standard library", source: `use std/assert\n\nassert equal (1 + 1) 2\nassert greater 10 3\n"both assertions held"` },
+            { label: "Variables are immutable unless you say otherwise", source: `mut total = 0\nfor number in 1..5 {\n    $total += $number\n}\n$total` },
+            { label: "Custom commands document themselves", source: `# Greet someone by name.\ndef greet [\n    name: string      # who to greet\n    --loud            # shout it\n] {\n    $"hello ($name)"\n}\n\nhelp greet` },
+            {
+                label: "When something goes wrong",
+                // Deliberately broken. Nushell's error reports — the underlined span,
+                // the help line — are one of the reasons people switch, and the only
+                // way to show one is to cause one.
+                expectFailure: true,
+                source: `[[name, score]; [ada, 91]] | where scor > 50`,
+            },
+        ],
+    },
+    {
+        title: "Types and units",
+        blurb:
+            "Values carry their type through the pipeline, and sizes and durations " +
+            "are types rather than numbers that happen to be next to a unit.",
+        examples: [
+            { label: "Everything has a type", source: `[1 "two" 3.5 true 2026-07-31 1MB 90sec [1 2] {a: 1}]\n| each { describe }` },
+            { label: "Filesizes do arithmetic", source: "10MB + 512KB\n1GB / 8\n(4MB > 4000KB)" },
+            { label: "So do durations", source: `2hr + 30min\n1day / 3\n(90sec | into duration)` },
+            { label: "Conversions are explicit", source: `"42" | into int\n1699_000_000 | into datetime | format date "%Y-%m-%d"\n0x[68 69] | decode utf-8` },
+            { label: "Ranges and generators", source: "1..10 | where ($it mod 3) == 0\nseq char a e\n(generate {|n| if $n <= 20 { {out: $n, next: ($n * 2)} }} 1)" },
         ],
     },
     {
@@ -86,6 +113,8 @@ export const GROUPS = [
             { label: "Math", source: "[12 7 3 42 19] | math avg\n[12 7 3 42 19] | math max" },
             { label: "Dates", source: `"2026-07-31" | into datetime | format date "%A, %B %-d, %Y"` },
             { label: "Filesizes are a type", source: "ls | where type == file | get size | math sum | into string" },
+            { label: "Parse text into structure", source: `["user=ada id=7 role=admin" "user=grace id=12 role=owner"]\n| parse "user={user} id={id} role={role}"\n| into int id` },
+            { label: "Cell paths reach in and back out", source: `let config = {server: {host: localhost, ports: [80 443]}}\n$config.server.ports.1\n$config | upsert server.host "example.com" | to json` },
         ],
     },
 ];

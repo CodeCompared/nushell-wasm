@@ -138,10 +138,17 @@ function readResult(exports, resultPointer) {
 /// `files` seeds the filesystem under the home directory, `environment` becomes
 /// `$env`, and `onDiagnostic` receives anything the module writes to stdout or
 /// stderr — in practice only Rust panic messages, which would otherwise vanish.
+///
+/// `color` turns on the ANSI escapes a terminal would get: gray table gridlines,
+/// colored headers, errors drawn with rules and underlines. It is off by default
+/// because the reference this build is measured against is `nu … | cat`, where nu
+/// turns coloring off itself. Turn it on only if you are going to render escapes —
+/// `renderAnsi` in the demo page does.
 export async function createNushell({
     wasm,
     files = {},
     environment = {},
+    color = false,
     onDiagnostic = (text) => console.error("[nushell-wasm]", text),
 } = {}) {
     const home = buildDirectory(files);
@@ -174,6 +181,9 @@ export async function createNushell({
     wasi.initialize(instance);
 
     const exports = instance.exports;
+    // Before the first run: setting it later throws away the cached engine and pays
+    // for the standard library to be parsed again.
+    exports.nushell_set_ansi_coloring(color ? 1 : 0);
 
     return {
         /// Evaluates a snippet, returning `{ ok, output, error? }`.

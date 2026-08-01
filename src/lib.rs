@@ -39,6 +39,34 @@ static TABLE_BLOCK: Mutex<Option<std::sync::Arc<Block>>> = Mutex::new(None);
 /// The pristine engine every run is cloned from. Built once (see `build_base_state`).
 static BASE_STATE: Mutex<Option<EngineState>> = Mutex::new(None);
 
+/// Whether output carries ANSI escapes, as it does in a terminal.
+///
+/// Off by default, because the reference this build is measured against is
+/// `nu --no-config-file -c '…' | cat`, and nu turns coloring off when stdout is not a
+/// terminal. A host that can render escapes — the demo page does — turns it on with
+/// `nushell_set_ansi_coloring` and gets what a terminal would show: gray table
+/// gridlines, colored headers, and errors drawn with rules and underlines.
+static ANSI_COLORING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn set_ansi_coloring(enabled: bool) {
+    use std::sync::atomic::Ordering;
+
+    if ANSI_COLORING.swap(enabled, Ordering::Relaxed) != enabled {
+        // The setting lives on the base state's config, so the template has to be
+        // built again. In practice the host sets this once before the first run and
+        // there is nothing to discard.
+        *BASE_STATE.lock().expect("base state poisoned") = None;
+    }
+}
+
+fn ansi_coloring() -> nu_protocol::UseAnsiColoring {
+    if ANSI_COLORING.load(std::sync::atomic::Ordering::Relaxed) {
+        nu_protocol::UseAnsiColoring::True
+    } else {
+        nu_protocol::UseAnsiColoring::False
+    }
+}
+
 pub(crate) fn push_output(text: &str) {
     let mut output = OUTPUT.lock().expect("output buffer poisoned");
     output.push_str(text);
@@ -63,21 +91,27 @@ pub(crate) struct Rendering {
 
 /// Renders a pipeline through Nushell's own `table` command, which is what turns a
 /// list of records into the box-drawing table and passes plain scalars straight
-/// through. Falls back to a debug-ish rendering if `table` itself fails.
+/// through.
+///
+/// The error case is not decoration. A pipeline like `where scor > 50` is lazy: the
+/// stream is built without complaint and the "did you mean 'score'?" only happens
+/// when something pulls on it, which is here. Folding that into the rendered text
+/// would report a failed run as a successful one whose output happens to be an error
+/// message — `nu` exits 1 for it.
 pub(crate) fn render_pipeline(
     engine_state: &EngineState,
     stack: &mut Stack,
     input: PipelineData,
-) -> Rendering {
+) -> Result<Rendering, nu_protocol::ShellError> {
     let block = {
         let guard = TABLE_BLOCK.lock().expect("table block poisoned");
         match guard.as_ref() {
             Some(block) => block.clone(),
             None => {
-                return Rendering {
+                return Ok(Rendering {
                     text: String::new(),
                     needs_line_ending: false,
-                }
+                })
             }
         }
     };
@@ -88,30 +122,19 @@ pub(crate) fn render_pipeline(
     // build has no `os` feature for anyway).
     let rendered = nu_engine::eval_block::<WithoutDebug>(engine_state, &mut stack, &block, input);
 
-    let (data, needs_line_ending) = match rendered {
-        Ok(data) => {
-            let needs_line_ending = !matches!(data.body, PipelineData::ByteStream(..));
-            (data.body.into_value(Span::unknown()), needs_line_ending)
-        }
-        Err(error) => {
-            return Rendering {
-                text: format!("{error:?}"),
-                needs_line_ending: true,
-            }
-        }
+    let data = rendered?;
+    let needs_line_ending = !matches!(data.body, PipelineData::ByteStream(..));
+
+    let text = match data.body.into_value(Span::unknown())? {
+        Value::String { val, .. } => val,
+        Value::Nothing { .. } => String::new(),
+        other => other.to_expanded_string("\n", &engine_state.config),
     };
 
-    let text = match data {
-        Ok(Value::String { val, .. }) => val,
-        Ok(Value::Nothing { .. }) => String::new(),
-        Ok(other) => other.to_expanded_string("\n", &engine_state.config),
-        Err(error) => format!("{error:?}"),
-    };
-
-    Rendering {
+    Ok(Rendering {
         text,
         needs_line_ending,
-    }
+    })
 }
 
 /// The process environment, with `PWD` guaranteed to name an absolute directory.
@@ -153,10 +176,22 @@ impl Engine {
         engine_state = nu_command::add_shell_command_context(engine_state);
         engine_state = nu_cmd_extra::add_extra_command_context(engine_state);
 
-        // The browser is never a terminal, so ANSI escapes would only ever show up as
-        // mojibake in the output div.
+        // Nushell decides this by looking at stdout; there is no stdout to look at, so
+        // the host says. This one setting drives the table's gridline and header
+        // colors and whether miette draws errors with rules and underlines.
         let mut config = (*engine_state.config).clone();
-        config.use_ansi_coloring = nu_protocol::UseAnsiColoring::False;
+        config.use_ansi_coloring = ansi_coloring();
+
+        if config.use_ansi_coloring == nu_protocol::UseAnsiColoring::True {
+            // Nushell's own `default_config.nu` says `separator: default`, which draws
+            // the gridlines in the same color as the values in them and makes a table
+            // harder to read than it needs to be. Dark gray is the first thing most
+            // people set, and this build has no config file for them to set it in.
+            config
+                .color_config
+                .insert("separator".into(), Value::string("dark_gray", Span::unknown()));
+        }
+
         engine_state.config = std::sync::Arc::new(config);
 
         // Replace `print` with one that appends to OUTPUT. Nushell's own `print`
@@ -243,17 +278,30 @@ impl Engine {
         let mut working_set = StateWorkingSet::new(&self.engine_state);
         let block = nu_parser::parse(&mut working_set, None, code.as_bytes(), false);
 
+        // The working set is what resolves a span back to the line it came from, so
+        // errors have to be rendered against it while it is still in scope — before
+        // `render` consumes it.
         if let Some(error) = working_set.parse_errors.first() {
-            return Err(format!("{error:?}"));
+            return Err(nu_protocol::format_cli_error(
+                None,
+                &working_set,
+                error,
+                Some("nu::parser::error"),
+            ));
         }
         if let Some(error) = working_set.compile_errors.first() {
-            return Err(format!("{error:?}"));
+            return Err(nu_protocol::format_cli_error(
+                None,
+                &working_set,
+                error,
+                Some("nu::compile::error"),
+            ));
         }
 
         let delta = working_set.render();
         self.engine_state
             .merge_delta(delta)
-            .map_err(|error| format!("{error:?}"))?;
+            .map_err(|error| self.format_error(&error))?;
 
         let result = nu_engine::eval_block::<WithoutDebug>(
             &self.engine_state,
@@ -264,7 +312,8 @@ impl Engine {
 
         match result {
             Ok(data) => {
-                let rendered = render_pipeline(&self.engine_state, &mut self.stack, data.body);
+                let rendered = render_pipeline(&self.engine_state, &mut self.stack, data.body)
+                    .map_err(|error| self.format_error(&error))?;
                 if !rendered.text.is_empty() {
                     push_output(&rendered.text);
                     if rendered.needs_line_ending {
@@ -273,9 +322,32 @@ impl Engine {
                 }
                 Ok(String::new())
             }
-            Err(error) => Err(format!("{error:?}")),
+            Err(error) => Err(self.format_error(&error)),
         }
     }
+
+    fn format_error(&self, error: &nu_protocol::ShellError) -> String {
+        format_shell_error(&self.engine_state, Some(&self.stack), error)
+    }
+}
+
+/// Renders a runtime error the way the `nu` binary does.
+///
+/// Nushell's error reports — the message, the underlined span of source, the help
+/// line — are one of the things people switch to it for, and they are all on the far
+/// side of `miette`. Reporting `{error:?}` instead threw that away and showed a Rust
+/// struct with byte offsets in it. `format_cli_error` is the call the binary makes.
+fn format_shell_error(
+    engine_state: &EngineState,
+    stack: Option<&Stack>,
+    error: &nu_protocol::ShellError,
+) -> String {
+    nu_protocol::format_cli_error(
+        stack,
+        &StateWorkingSet::new(engine_state),
+        error,
+        Some("nu::shell::error"),
+    )
 }
 
 /// Runs a snippet and returns a JSON document: `{"ok":true,"output":"…"}` on success,

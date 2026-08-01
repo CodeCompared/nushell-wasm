@@ -1,6 +1,7 @@
 // The demo page. Loads the engine once, then wires every example to it.
 
 import { createNushell } from "../runtime/nushell.js";
+import { renderAnsi } from "./ansi.js";
 import { GROUPS, PLAYGROUND, SEED_FILES } from "./examples.js";
 
 const status = document.getElementById("status");
@@ -62,10 +63,14 @@ function buildExample(container, { label, source }) {
 
     const evaluate = () => {
         const result = nushell.runCode(editor.value);
-        output.hidden = false;
-        output.textContent = result.ok
+        const text = result.ok
             ? result.output || "(no output)"
-            : `${result.output}${formatError(result.error)}`;
+            : `${result.output}${result.error}`;
+
+        output.hidden = false;
+        // `renderAnsi` escapes everything it does not turn into a span, so this is
+        // not a way for snippet output to inject markup into the page.
+        output.innerHTML = renderAnsi(text);
         output.classList.toggle("failed", !result.ok);
         refreshFileTree();
     };
@@ -86,18 +91,6 @@ function buildExample(container, { label, source }) {
     return run;
 }
 
-/// Nushell's errors arrive as the Rust `Debug` form. The interesting parts are the
-/// error and the message; the rest is spans and source locations.
-function formatError(error) {
-    const described = /error: "([^"]*)".*?msg: "([^"]*)"/s.exec(error);
-    if (described === null) {
-        return `error: ${error}`;
-    }
-
-    const [, summary, detail] = described;
-    return summary === detail ? `error: ${summary}` : `error: ${summary}\n       ${detail}`;
-}
-
 function refreshFileTree() {
     const lines = [];
 
@@ -115,6 +108,17 @@ function refreshFileTree() {
 
     walk(nushell.home, "");
     fileTree.textContent = lines.join("\n") || "(empty)";
+}
+
+/// Throws the filesystem away and starts over with the seed files.
+///
+/// Nothing resets on its own: the whole point of one shared filesystem is that a
+/// file saved by one example is there for the next one, and quietly undoing that
+/// between runs would make the examples lie about what they do. But a person who has
+/// deleted `servers.csv` should not have to reload the page.
+async function reset(module) {
+    nushell = await createNushell({ wasm: module, files: SEED_FILES, color: true });
+    refreshFileTree();
 }
 
 async function main() {
@@ -141,9 +145,16 @@ async function main() {
     }
 
     const started = performance.now();
+    // Compiled once and kept: resetting the filesystem re-instantiates the module,
+    // and compiling thirteen megabytes again for that would be absurd.
+    const module = await WebAssembly.compileStreaming(
+        fetch(new URL("../dist/nushell.wasm", import.meta.url)),
+    );
     nushell = await createNushell({
-        wasm: new URL("../dist/nushell.wasm", import.meta.url),
+        wasm: module,
         files: SEED_FILES,
+        // The page can render escapes, so it asks for what a terminal would get.
+        color: true,
     });
 
     // The first snippet is the expensive one: the engine parses the whole Nushell
@@ -162,6 +173,15 @@ async function main() {
     for (const button of buttons) {
         button.disabled = false;
     }
+
+    const resetButton = document.getElementById("reset");
+    resetButton.disabled = false;
+    resetButton.addEventListener("click", async () => {
+        resetButton.disabled = true;
+        await reset(module);
+        resetButton.disabled = false;
+    });
+
     refreshFileTree();
 }
 
