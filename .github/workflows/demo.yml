@@ -1,0 +1,82 @@
+# Builds the engine and publishes the demo page to GitHub Pages.
+#
+# dist/nushell.wasm is 13 MB and is not committed, so the page cannot be served
+# straight from the repository — it has to be built here. Enable Pages for the
+# repository with "GitHub Actions" as the source before the first run.
+
+name: demo
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; never cancel one halfway through.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install the wasm target
+        run: rustup target add wasm32-wasip1
+
+      - name: Install binaryen
+        run: sudo apt-get update && sudo apt-get install --yes binaryen
+
+      # Keyed on the patch and the lockfile: the vendored nu-command is generated
+      # from exactly those two things.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'patches/*.patch') }}
+
+      - run: npm install
+      - run: npm run build
+
+      - name: Check the page against the local nu
+        run: |
+          curl --location --silent --fail \
+            https://github.com/nushell/nushell/releases/download/0.114.1/nu-0.114.1-x86_64-unknown-linux-gnu.tar.gz \
+            | tar --extract --gzip --directory /tmp
+          echo "$(dirname "$(find /tmp -name nu -type f -perm -u+x | head -1)")" >> "$GITHUB_PATH"
+      - run: npm test
+
+      # The page loads ../dist/nushell.wasm and ../runtime/, so the site root has
+      # to be the project root with demo/index.html promoted to the front page.
+      - name: Assemble the site
+        run: |
+          mkdir --parents site
+          cp --recursive demo runtime dist site/
+          cp demo/index.html site/index.html
+          sed --in-place 's|"demo.css"|"demo/demo.css"|; s|"demo.js"|"demo/demo.js"|' site/index.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
