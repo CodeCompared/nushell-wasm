@@ -1,0 +1,14 @@
+{
+  "name": "nushell-wasm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Nushell 0.114.1 compiled to WebAssembly, with a filesystem",
+  "scripts": {
+    "build": "scripts/build.sh",
+    "test": "node --test 'tests/*.test.js'"
+  },
+  "devDependencies": {
+    "@bjorn3/browser_wasi_shim": "^0.4.2"
+  }
+}

@@ -1,11 +1,17 @@
-//! A minimal Nushell engine compiled to WebAssembly for codecompared.to.
+//! A Nushell engine compiled to WebAssembly for codecompared.to.
 //!
 //! The goal is narrow on purpose: `runCode(source)` should produce the same text a
 //! user would see from `nu --no-config-file -c '<source>' | cat` in a terminal, so
 //! that a green local test run (which shells out to the real `nu`) actually predicts
-//! what the browser will show. Everything the playground demos need beyond that —
-//! completions, a virtual filesystem, Monaco integration — is deliberately absent.
+//! what the browser will show.
+//!
+//! The target is `wasm32-wasip1`, not `wasm32-unknown-unknown`, and that choice is
+//! the whole reason `ls`, `open`, `save` and `cd` exist here: `std::fs` has a real
+//! implementation on WASI, so Nushell's own filesystem commands work against
+//! whatever the host mounts. In the browser that host is `runtime/nushell.js`, which
+//! serves an in-memory filesystem over the WASI preview 1 calls.
 
+mod boundary;
 mod print_command;
 mod run_external_command;
 
@@ -17,7 +23,6 @@ use nu_protocol::{
     engine::{EngineState, Stack, StateWorkingSet},
     PipelineData, Span, Value,
 };
-use wasm_bindgen::prelude::*;
 
 /// Everything `print` (and the final pipeline value) has written during the current
 /// `runCode` call. WebAssembly is single threaded here, so the mutex is a formality
@@ -39,18 +44,21 @@ pub(crate) fn push_output(text: &str) {
     output.push_str(text);
 }
 
-/// Appends a newline only if the buffer does not already end with one.
-///
-/// `table` renders multi-line output WITH a trailing newline but scalars WITHOUT
-/// one, so unconditionally adding a line ending after each `print` put a blank line
-/// between consecutive tables that the terminal does not print. That is invisible to
-/// the test suite (which only checks exit status) and wrong on every row that prints
-/// two structured values.
 pub(crate) fn push_line_ending() {
-    let mut output = OUTPUT.lock().expect("output buffer poisoned");
-    if !output.ends_with('\n') {
-        output.push('\n');
-    }
+    OUTPUT.lock().expect("output buffer poisoned").push('\n');
+}
+
+/// Rendered output, plus whether the CLI would follow it with a line ending.
+///
+/// The distinction is not cosmetic. `PipelineData::print_table` copies a byte stream
+/// through untouched, but writes any other value with a newline appended
+/// unconditionally — so `[[a b]; [1 2]]` (a byte stream from `table`) ends with
+/// exactly one newline, while `{a: 1} | to yaml` (a string that already ends with
+/// one) ends with two. Guessing from the text instead, and appending only when the
+/// text does not already end in a newline, gets the second case wrong.
+pub(crate) struct Rendering {
+    pub text: String,
+    pub needs_line_ending: bool,
 }
 
 /// Renders a pipeline through Nushell's own `table` command, which is what turns a
@@ -60,12 +68,17 @@ pub(crate) fn render_pipeline(
     engine_state: &EngineState,
     stack: &mut Stack,
     input: PipelineData,
-) -> String {
+) -> Rendering {
     let block = {
         let guard = TABLE_BLOCK.lock().expect("table block poisoned");
         match guard.as_ref() {
             Some(block) => block.clone(),
-            None => return String::new(),
+            None => {
+                return Rendering {
+                    text: String::new(),
+                    needs_line_ending: false,
+                }
+            }
         }
     };
 
@@ -73,14 +86,58 @@ pub(crate) fn render_pipeline(
     // `eval_block` returns a PipelineExecutionData wrapper; `.body` is the pipeline
     // itself (the other field carries external-process exit statuses, which this
     // build has no `os` feature for anyway).
-    match nu_engine::eval_block::<WithoutDebug>(engine_state, &mut stack, &block, input)
-        .and_then(|data| data.body.into_value(Span::unknown()))
-    {
+    let rendered = nu_engine::eval_block::<WithoutDebug>(engine_state, &mut stack, &block, input);
+
+    let (data, needs_line_ending) = match rendered {
+        Ok(data) => {
+            let needs_line_ending = !matches!(data.body, PipelineData::ByteStream(..));
+            (data.body.into_value(Span::unknown()), needs_line_ending)
+        }
+        Err(error) => {
+            return Rendering {
+                text: format!("{error:?}"),
+                needs_line_ending: true,
+            }
+        }
+    };
+
+    let text = match data {
         Ok(Value::String { val, .. }) => val,
         Ok(Value::Nothing { .. }) => String::new(),
         Ok(other) => other.to_expanded_string("\n", &engine_state.config),
         Err(error) => format!("{error:?}"),
+    };
+
+    Rendering {
+        text,
+        needs_line_ending,
     }
+}
+
+/// The process environment, with `PWD` guaranteed to name an absolute directory.
+///
+/// `PWD` is special: `EngineState::cwd` refuses anything relative, and every
+/// filesystem command resolves its arguments against it. The host normally passes
+/// one; the fallbacks are here so a host that forgets still gets a working shell
+/// rather than an error on `ls`.
+fn initial_environment_variables() -> Vec<(String, String)> {
+    let mut variables: Vec<(String, String)> = std::env::vars().collect();
+
+    let has_absolute_pwd = variables
+        .iter()
+        .any(|(name, value)| name == "PWD" && std::path::Path::new(value).is_absolute());
+
+    if !has_absolute_pwd {
+        variables.retain(|(name, _)| name != "PWD");
+        let working_directory = std::env::current_dir()
+            .ok()
+            .filter(|path| path.is_absolute())
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "/".to_string());
+        variables.push(("PWD".to_string(), working_directory));
+    }
+
+    variables
 }
 
 struct Engine {
@@ -114,6 +171,14 @@ impl Engine {
         engine_state
             .merge_delta(working_set.delta)
             .expect("failed to merge the command overrides");
+
+        // The host's environment, exactly as the real `nu` takes it from the process
+        // it was started in. Under WASI the host is JavaScript, so `runtime/nushell.js`
+        // decides what is in here — including `PWD`, without which every filesystem
+        // command fails with "$env.PWD is not set".
+        for (name, value) in initial_environment_variables() {
+            engine_state.add_env_var(name, Value::string(value, Span::unknown()));
+        }
 
         // NOTE: `$nu` is deliberately NOT populated, and it cannot be.
         //
@@ -200,9 +265,11 @@ impl Engine {
         match result {
             Ok(data) => {
                 let rendered = render_pipeline(&self.engine_state, &mut self.stack, data.body);
-                if !rendered.is_empty() {
-                    push_output(&rendered);
-                    push_line_ending();
+                if !rendered.text.is_empty() {
+                    push_output(&rendered.text);
+                    if rendered.needs_line_ending {
+                        push_line_ending();
+                    }
                 }
                 Ok(String::new())
             }
@@ -211,15 +278,9 @@ impl Engine {
     }
 }
 
-#[wasm_bindgen(start)]
-pub fn init() {
-    console_error_panic_hook::set_once();
-}
-
 /// Runs a snippet and returns a JSON document: `{"ok":true,"output":"…"}` on success,
 /// `{"ok":false,"output":"…","error":"…"}` when Nushell reported a parse or runtime
-/// error. JSON keeps the JS side free of `wasm-bindgen` type plumbing.
-#[wasm_bindgen(js_name = "runCode")]
+/// error. JSON keeps the JS side down to one string in and one string out.
 pub fn run_code(code: &str) -> String {
     OUTPUT.lock().expect("output buffer poisoned").clear();
 
@@ -245,6 +306,16 @@ pub fn run_code(code: &str) -> String {
             ("error", &json_string(&error)),
         ]),
     }
+}
+
+/// The same failure document `run_code` produces, for problems that happen before
+/// there is any Nushell source to run.
+pub(crate) fn error_document(message: &str) -> String {
+    json_object(&[
+        ("ok", "false"),
+        ("output", &json_string("")),
+        ("error", &json_string(message)),
+    ])
 }
 
 fn json_object(fields: &[(&str, &str)]) -> String {

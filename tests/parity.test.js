@@ -1,0 +1,112 @@
+// The test that matters most: every snippet here has to produce byte-identical
+// output in the browser build and under the locally installed `nu`.
+//
+// Both are Nushell 0.114.1 on purpose. A snippet that works locally but not in a
+// browser tab is exactly the failure this project exists to prevent, and eyeballing
+// the two outputs will not catch a stray trailing newline.
+
+import { strict as assert } from "node:assert";
+import { describe, it, before, after } from "node:test";
+
+import {
+    loadNushell,
+    localNushellVersion,
+    removeDirectory,
+    runLocalNushell,
+    writeSeedFiles,
+} from "./support.js";
+
+const EXPECTED_VERSION = "0.114.1";
+
+/// Snippets grouped by what they exercise. The filesystem group is new — before the
+/// move to WASI none of those commands were even registered.
+const SNIPPETS = {
+    "structured data": [
+        "[1 2 3] | math sum",
+        "[[name age]; [alice 30] [bob 25]] | where age > 26",
+        "{a: 1, b: 2} | to json",
+        '"name,score\\nada,10\\ngrace,12" | from csv | to yaml',
+        "1..5 | each { |number| $number * $number }",
+        "[3 1 2] | sort",
+        '["a" "b" "a"] | uniq --count',
+        "[[a b]; [1 2] [3 4]] | select a",
+        "[1 2 3 4] | reduce { |item, total| $total + $item }",
+        // `str upcase` and `str downcase` were deprecated in 0.114 and warn on every
+        // run; the spelled-out names are the ones to use.
+        '"Nushell" | str uppercase | str reverse',
+    ],
+    language: [
+        'def greet [name: string] { $"hello ($name)" }; greet world',
+        'try { error make {msg: "boom"} } catch { |failure| $failure.msg }',
+        'match 3 { 1 => "one", 3 => "three", _ => "other" }',
+        "let numbers = [1 2 3]; $numbers | length",
+        'module colors { export def red [] { "#ff0000" } }; use colors; colors red',
+        "use std/assert; assert equal (1 + 1) 2; \"asserted\"",
+    ],
+    filesystem: [
+        "ls | get name | sort",
+        "ls | where type == file | select name size",
+        "ls | where type == dir | get name",
+        "open readme.md",
+        "open readme.md --raw",
+        "open servers.csv | where cpu > 3 | get name",
+        "open settings.json | get theme",
+        "open logs/monday.log | lines | length",
+        "cd logs; ls | get name",
+        "mkdir output; ls | where type == dir | get name",
+        '"a note" | save note.txt; open note.txt --raw',
+        '"more" | save --append readme.md; open readme.md --raw',
+        "cp readme.md copy.md; open copy.md --raw",
+        "mv readme.md renamed.md; ls | get name | sort",
+        "rm servers.csv; ls | get name | sort",
+        "touch fresh.txt; ls | where name == fresh.txt | get type",
+        "glob **/*.log | each { path basename } | sort",
+        "ls **/*.log | get name | sort",
+        "open servers.csv | to json | save servers.json; open servers.json | length",
+        "ls | where type == file | get size | math sum",
+    ],
+};
+
+describe("parity with the local nu", () => {
+    const version = localNushellVersion();
+    const available = version !== null;
+
+    before(function () {
+        if (!available) {
+            return;
+        }
+        assert.ok(
+            version.includes(EXPECTED_VERSION),
+            `the local nu is ${version}, but this build is pinned to ${EXPECTED_VERSION}; ` +
+                "comparing against a different version proves nothing",
+        );
+    });
+
+    for (const [group, snippets] of Object.entries(SNIPPETS)) {
+        describe(group, () => {
+            for (const snippet of snippets) {
+                it(snippet, { skip: available ? false : "nu is not installed" }, async () => {
+                    const nushell = await loadNushell();
+                    const directory = writeSeedFiles();
+
+                    try {
+                        const browser = nushell.runCode(snippet);
+                        const local = runLocalNushell(snippet, directory);
+
+                        assert.ok(
+                            local.ok,
+                            `the local nu could not run this snippet: ${local.error}`,
+                        );
+                        assert.ok(
+                            browser.ok,
+                            `the WebAssembly build could not run this snippet: ${browser.error}`,
+                        );
+                        assert.equal(browser.output, local.output);
+                    } finally {
+                        removeDirectory(directory);
+                    }
+                });
+            }
+        });
+    }
+});

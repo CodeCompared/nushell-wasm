@@ -1,2 +1,10 @@
-[target.wasm32-unknown-unknown]
-rustflags = ['--cfg', 'getrandom_backend="wasm_js"']
+# This crate only ever builds for the browser, and only against the WebAssembly
+# System Interface — that is where `std::fs` has an implementation, and therefore
+# the only place Nushell's filesystem commands can run. Naming the target here
+# keeps a bare `cargo build --release` honest.
+#
+# (The previous `wasm32-unknown-unknown` build needed
+# `--cfg getrandom_backend="wasm_js"` here to get randomness from the browser.
+# `wasm32-wasip1` has `random_get` as a host call, so getrandom needs no help.)
+[build]
+target = "wasm32-wasip1"

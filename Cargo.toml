@@ -10,12 +10,9 @@ license = "MIT OR Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-wasm-bindgen = "0.2"
-console_error_panic_hook = "0.1.7"
-
 nu-cmd-lang = { version = "0.114.1", default-features = false }
 nu-cmd-extra = { version = "0.114.1", default-features = false }
-nu-command = { version = "0.114.1", default-features = false, features = ["js", "rand"] }
+nu-command = { version = "0.114.1", default-features = false, features = ["js", "rand", "filesystem"] }
 nu-engine = { version = "0.114.1", default-features = false }
 nu-parser = { version = "0.114.1", default-features = false }
 nu-protocol = { version = "0.114.1", default-features = false }
@@ -27,8 +24,15 @@ nu-utils = { version = "0.114.1", default-features = false }
 # exists to avoid.
 nu-std = { version = "0.114.1", default-features = false }
 
-getrandom = { version = "0.3", features = ["wasm_js"] }
-uuid = { version = "1", features = ["js"] }
+uuid = "1"
+
+# `nu-command`'s filesystem commands are locked behind its `os` feature, which also
+# drags in a terminal (crossterm, reedline), subprocesses (os_pipe) and a filesystem
+# watcher — none of which build for WebAssembly. The vendored copy splits a
+# `filesystem` feature back out of that bundle; `scripts/vendor-nu-command.sh`
+# rebuilds it from the crates.io source plus `patches/`.
+[patch.crates-io]
+nu-command = { path = "vendor/nu-command" }
 
 [profile.release]
 opt-level = "s"

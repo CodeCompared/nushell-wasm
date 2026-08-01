@@ -1,0 +1,7 @@
+# The nu-command patch carries CRLF context lines, because the crates.io tarball
+# for nu-command uses CRLF for its Rust sources. Any end-of-line normalization
+# makes every hunk fail to apply.
+patches/*.patch -text
+
+# Vendored third-party build output; nothing here is written by hand.
+runtime/vendor/** linguist-vendored
