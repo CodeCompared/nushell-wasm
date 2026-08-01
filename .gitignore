@@ -1,0 +1,9 @@
+# Rust build output — reached 1.1 GB in the CodeCompared copy
+/target/
+**/*.rs.bk
+
+# wasm-pack output
+/pkg/
+
+# Agent/dev scratch space — never commit
+.scratch/
