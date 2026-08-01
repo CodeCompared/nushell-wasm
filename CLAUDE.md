@@ -5,18 +5,16 @@ What This Is
 ------------
 
 Nushell 0.114.1's own engine crates compiled to WebAssembly, so a real Nushell evaluates
-snippets in a browser tab with no server.
+snippets in a browser tab with no server — **with a working filesystem**.
 
-**Seeded 2026-07-31** from `~/Projects/RubyCompared/tools/nushell-wasm/` (`target/` excluded
-— it was 1.1 GB). That crate is ~426 lines of Rust across three files and already works; it
-is what CodeCompared.To ships today. This directory exists to take it further, and is not
-yet a git repo — `git init` when you start.
+Seeded 2026-07-31 from `~/Projects/RubyCompared/tools/nushell-wasm/`, which is what
+CodeCompared.To shipped at the time.
 
-**Two goals:**
+Both founding goals are done:
 
-1. **Give it a filesystem** (the whole reason this was split out). See below.
-2. **A standalone demo page** like <https://brandonzylstra.github.io/zsh-wasm/>, useful to
-   people who have never heard of CodeCompared.
+1. **A filesystem** — `ls`, `open`, `save`, `cd`, `mkdir`, `cp`, `mv`, `rm`, `touch`,
+   `glob`, `du` and `mktemp` all run. 13 filesystem commands, where the seed had 1.
+2. **A standalone demo page** — `demo/`, published by `.github/workflows/demo.yml`.
 
 ---
 
@@ -29,147 +27,176 @@ yet a git repo — `git init` when you start.
 > impractical to do in the WASM build, and JS was a workaround. We need to prefer a REAL
 > FIX over a WORKAROUND!"
 
-For this project that mostly settles itself: the filesystem problem **cannot** be worked
-around in JS. There is no shimming `ls` in Nushell script over a filesystem that does not
-exist. The fix is a build change.
+Honored: nothing is shimmed in Nushell script or reimplemented in JavaScript. `ls` is
+`nu_command::Ls`. The JavaScript that exists is a *host*, not a substitute — under WASI
+the filesystem is necessarily on the other side of the boundary, exactly as MEMFS would
+be under Emscripten.
 
 ---
 
-The Core Problem
-----------------
-
-The crate targets **`wasm32-unknown-unknown`**, where Rust's `std::fs` has no
-implementation. `nu-command` therefore cannot enable its **`os` feature**, and every
-filesystem command is compiled out. Verified in the browser 2026-07-31:
-
-```
-scope commands | where name == "ls"    → 0      (not registered at all)
-scope commands | where name == "save"  → 0
-pwd                                    → error: $env.PWD does not exist
-scope commands | where category == "filesystem" | length  → 1
-```
-
-🚨 **The error message lies about the cause.** Because `ls` is not registered, the name
-falls through to **external** dispatch and hits `src/run_external_command.rs`, which
-reports:
-
-> "External commands are not available in the browser — this Nushell runs as WebAssembly
-> and cannot start a process"
-
-That reads like a policy decision about subprocesses. It is not. It is a *missing command*,
-and the real blocker is the absent filesystem. This message misled a previous session into
-recording "no filesystem" as a permanent property rather than a target choice.
-
-Note `src/run_external_command.rs` is a deliberate stub and must stay: without *some*
-`run-external` decl, `nu_engine::compile` fails with `RunExternalNotFound` on any external
-call — which broke `use std/assert`, because std's own `@example` attributes parse as
-external calls.
-
----
-
-The Decision To Make First
+How The Filesystem Was Won
 --------------------------
 
-Retarget to get a filesystem. Two candidates — **evaluate, do not assume**:
+The old build targeted `wasm32-unknown-unknown`, where `std::fs` has no implementation,
+so `nu-command` could not enable its **`os` feature** and every filesystem command was
+compiled out. It now targets **`wasm32-wasip1`**, where `std::fs` works.
 
-### `wasm32-wasip1` (WASI) — probably the better fit
+🚨 **The old error message lied about the cause** — worth remembering, because it cost a
+previous session the right diagnosis. Because `ls` was not registered, the name fell
+through to *external* dispatch and `src/run_external_command.rs` reported "External
+commands are not available in the browser — this Nushell runs as WebAssembly and cannot
+start a process." That reads like a policy decision about subprocesses. It was a missing
+command.
 
-- Rust's best-supported filesystem-capable wasm target; `std::fs` works.
-- In-browser needs a JS WASI shim: `@bjorn3/browser_wasi_shim` (small, pure JS) or
-  `@wasmer/wasi`. Both can back a virtual FS and, with work, persist to IndexedDB.
-- Cleaner Rust story; more likely `nu-command`'s `os` feature just builds.
-- ⚠️ Check whether `wasm-bindgen` (currently used for the JS boundary) plays well with a
-  WASI target, or whether the JS interface must be reworked.
+`src/run_external_command.rs` is still a deliberate stub and must stay: without *some*
+`run-external` decl, `nu_engine::compile` fails with `RunExternalNotFound` on any
+external call — which broke `use std/assert`, because std's own `@example` attributes
+parse as external calls.
 
-### `wasm32-unknown-emscripten`
+### Retargeting alone was not enough
 
-- Gives **MEMFS** for free, plus **IDBFS** for persistence — exactly what zsh-wasm uses for
-  its "Persistent Storage" demo, mounted at `/home/user`.
-- ⚠️ A Tier 2 Rust target that sees less use; some crates in Nushell's dependency tree may
-  not build.
-- Would match the sibling projects (zsh-wasm and bash-wasm are both Emscripten).
+`nu-command`'s `os` feature is one lump. Measured, not assumed — `cargo check --target
+wasm32-wasip1` over every dependency it pulls in:
 
-**Recommendation:** spike WASI first — a day's work to find out whether `nu-command` builds
-with `os` enabled. If it fights, fall back to Emscripten, where the filesystem behavior is
-already proven in the two sibling projects.
+| fails to build for wasm                                                          | builds fine                                                               |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| crossterm, os_pipe, `open`, notify-debouncer-full, fd-lock (reedline), uu_whoami | uu_cp, uu_mkdir, uu_mktemp, uu_mv, uu_touch, uucore, filetime, which, nix |
 
-**Success criterion:** `ls`, `open`, `save` and `cd` register as commands and operate on a
-virtual filesystem, and `scope commands | where category == "filesystem" | length` is well
-above 1.
+So the filesystem commands were never the problem; they were bundled with a terminal and
+a subprocess launcher that are. `patches/nu-command-0.114.1-filesystem-feature.patch`
+splits a `filesystem` feature back out of `os`, and `scripts/vendor-nu-command.sh`
+rebuilds `vendor/nu-command` from the crates.io source plus that patch.
+`[patch.crates-io]` in `Cargo.toml` points at it. **`vendor/` is generated and
+gitignored — edit the patch, never the tree**, then `scripts/vendor-nu-command.sh
+--regenerate`.
+
+🚨 **The crates.io tarball for nu-command uses CRLF for its Rust sources.** Editing with
+anything that normalizes line endings rewrites every line and turns a 650-line patch into
+a 5,700-line one that then fails to apply. `.gitattributes` marks `patches/*.patch` as
+`-text` for the same reason.
+
+The one substantive change in the patch is **`ls`**, which builds a rayon pool and hands
+its directory walk to `rayon::spawn` while the calling thread blocks on a channel. With
+no threads the pool cannot be built and the spawned work would never run, so on wasm the
+walk happens on the calling thread. Output order is unaffected: without `--threads`,
+`read_dir` already sorts.
+
+### The JS boundary changed
+
+wasm-bindgen is gone. A WASI module is instantiated by the WASI host, so the boundary is
+now `src/boundary.rs` — `nushell_allocate`, `nushell_run`, `nushell_release`, and a
+length-prefixed buffer. `runtime/nushell.js` is the host: it mounts an in-memory
+filesystem over `@bjorn3/browser_wasi_shim` (vendored into `runtime/vendor/`), passes
+`$env` in — including `PWD`, which used to not exist at all — and keeps modification
+times, which the shim otherwise reports as the Unix epoch for every file.
 
 ---
 
-What Already Works — Do Not Regress It
---------------------------------------
+Layout
+------
 
-The current build is genuinely good and its whole structured-data core is sound. Verified:
-
-- Lists, records, tables, and the table renderer (output matches `nu -c '…' | cat`).
-- `where`, `select`, `sort-by`, `group-by`, `reduce`, `each`, `uniq --count`.
-- Closures, custom commands with typed signatures and flags, modules, `match`, `try`/`catch`.
-- Every `from`/`to` format converter — `from json`, `from csv`, `to yaml`, …
-- **`$env` works** even with no process environment: it starts empty, but reading with `?`,
-  `default`, and assigning `$env.NAME = …` all behave normally in-process. Only variables
-  the browser cannot have (like `$HOME`) are missing.
-- `nu-std` is included deliberately, so `use std/assert` works. Without it the browser
-  diverges from local `nu`, which is precisely what this build exists to prevent.
-
-Known genuine gaps beyond the filesystem: `par-each` fails with "Error creating thread pool
-— operation not supported" (no threads), and `http get`/`post` have no sockets.
-
----
-
-Building
---------
-
-```sh
-wasm-pack build --release --no-pack --target web
+```
+src/            the crate: boundary.rs, print_command.rs, run_external_command.rs
+patches/        the nu-command feature split (read its header first)
+scripts/        build.sh, vendor-nu-command.sh, vendor-wasi-shim.sh, serve.mjs
+runtime/        nushell.js — the WASI host — and the vendored shim
+demo/           the standalone page
+tests/          support.js plus four test files
+vendor/, dist/  generated, gitignored
 ```
 
-🚨 **Homebrew's `rust` will NOT work** — it ships no `wasm32-unknown-unknown` std, and
-`/opt/homebrew/bin` precedes `~/.cargo/bin` on PATH, so even invoking rustup's `cargo` by
-absolute path picks up Homebrew's `rustc` and fails with `can't find crate for 'core'` —
-which looks like a missing target rather than the PATH problem it is. Put `~/.cargo/bin`
-first. Requires `rustup` and `wasm-pack`.
+---
 
-A cold build takes roughly fifteen minutes. CodeCompared drives it via
-`scripts/build-nushell-wasm.mjs` (`npm run nushell:build`), which skips when nothing changed.
+Building and Testing
+--------------------
 
-🚨 **Disk was at 98% (25 GiB free) on 2026-07-31**, and `target/` alone reached 1.1 GB.
-Check `df -h` before building and clean up after.
+```sh
+npm install
+npm run build     # ~8 min cold, seconds warm; produces dist/nushell.wasm
+npm test
+npm run demo      # http://localhost:8787/demo/
+```
+
+🚨 **Homebrew's `rust` will NOT work** — it ships no wasm std, and `/opt/homebrew/bin`
+precedes `~/.cargo/bin` on PATH, so even invoking rustup's `cargo` by absolute path picks
+up Homebrew's `rustc` and fails with `can't find crate for 'core'` — which looks like a
+missing target rather than the PATH problem it is. `scripts/build.sh` puts `~/.cargo/bin`
+first for you.
+
+🚨 **Disk was at 98% (25 GiB free) on 2026-07-31.** `target/` reaches about 2.2 GB. Check
+`df -h` before a cold build.
+
+`wasm-opt -Os` (binaryen, optional) takes the module from 21 MB to 13 MB — 4.5 MB
+gzipped.
 
 ---
 
 Verifying — Diff Against Local nu
 ---------------------------------
 
-The browser build and the local `nu` are pinned to the **same** 0.114.1 deliberately: that
-is what makes a local run predictive. But it is only predictive for features that exist in
-both.
+The browser build and the local `nu` are pinned to the **same** 0.114.1 deliberately:
+that is what makes a local run predictive. The suite exploits it — **67 of 86 tests run a
+snippet in both engines and compare byte for byte**, filesystem included, seeded from the
+same files. `tests/demo.test.js` does it for every example on the demo page, so the page
+cannot drift into showing something a terminal would not print.
 
-- **Diff browser output against local `nu --no-config-file` per example, by hash.** Do not
-  verify by clicking Run and eyeballing.
+- **Never verify by clicking Run and eyeballing.** Add the snippet to `tests/parity.test.js`.
 - Do not batch-click in a backgrounded tab — `setTimeout` gets clamped to ~1s, which looks
   exactly like a hung runtime.
 - Watch for deprecations: `str upcase`/`str downcase` were deprecated in 0.114 and warn on
   every run; use `str uppercase`/`str lowercase`.
+
+Two divergences are known and deliberate, both recorded in the tests:
+
+- **Directory sizes.** `ls` reports a directory as `0 B`; an in-memory filesystem has no
+  blocks to count, and no number would match every host anyway (APFS 128, ext4 4096).
+- **Error rendering.** Errors cross the boundary as the Rust `Debug` form, not nu's
+  miette rendering. The content matches; the presentation does not.
+
+---
+
+What Works — Do Not Regress It
+------------------------------
+
+- The filesystem, as above.
+- Lists, records, tables, and the table renderer.
+- `where`, `select`, `sort-by`, `group-by`, `reduce`, `each`, `uniq --count`.
+- Closures, custom commands with typed signatures and flags, modules, `match`, `try`/`catch`.
+- Every `from`/`to` format converter.
+- **`$env`** — now populated from the host's environment, exactly as the real `nu` takes
+  it from its process. `runtime/nushell.js` decides what is in there.
+- `nu-std` is included deliberately, so `use std/assert` works.
+- **Line-ending fidelity.** Real nu copies a byte stream through untouched but appends a
+  newline to any other value — so `{a: 1} | to yaml` ends with two newlines and a table
+  with one. `render_pipeline` returns a `Rendering` carrying that distinction. Guessing
+  from the text (append only if not already present) gets `to yaml` wrong.
+
+Genuine remaining gaps: `par-each` ("Error creating thread pool" — no threads),
+`http get`/`post` (no sockets), external commands (no processes), and `$nu` (populating it
+reaches `std::process::id()`, which traps; so bare `use std` fails while `use std/assert`
+works).
 
 ---
 
 How CodeCompared Consumes This
 ------------------------------
 
-- Built artifact is gzipped into `public/nushell/` and loaded by
-  `components/NushellRunner.astro`, which fetches the runner module from the shared apex
-  `codecompared.to` in production so every anchor shares one cached copy of a
-  multi-megabyte payload.
+🚨 **This has not been updated yet, and the boundary is not backward compatible.**
+CodeCompared's `components/NushellRunner.astro` loads a wasm-bindgen module and calls
+`init()` then `runCode()`. This build has no wasm-bindgen glue. To adopt it:
+
+1. Vendor `dist/nushell.wasm`, `runtime/nushell.js` and `runtime/vendor/` into
+   `public/nushell/` — a fetch/vendor step like `scripts/fetch-zsh-runtime.mjs`,
+   recording upstream size and sha256 so drift is visible in the diff.
+2. Replace the loader with `createNushell({ wasm, files })`; `runCode` returns the same
+   `{ ok, output, error }` shape it always did.
+3. Seed `files` with whatever the `ls`/`open` rows expect.
+
 - Pages: `/ruby/nushell` (88 concepts) and `/bash/nushell` (62 concepts).
-- **9 rows are currently disabled for reasons this project would fix**: on `/ruby/nushell`,
-  `ls`, `open`, `^echo` and `par-each`; on `/bash/nushell`, the `externals` section. Giving
-  the build a filesystem re-enables most of them.
-- If the crate moves here permanently, CodeCompared's `tools/nushell-wasm/` should become a
-  fetch/vendor step like `scripts/fetch-zsh-runtime.mjs`, which records upstream size and
-  sha256 so drift is visible in the diff.
+- **9 rows were disabled for reasons this project has now fixed**: on `/ruby/nushell`,
+  `ls`, `open` and `^echo`; on `/bash/nushell`, the `externals` section. `ls` and `open`
+  can be re-enabled. `^echo` and the externals section cannot — there is still no process
+  to start — and neither can `par-each`.
 
 ---
 
@@ -181,7 +208,6 @@ Owner Preferences
   with one or two emoji symbolizing the change.
 - **Never rewrite git history** (no amend/rebase/reset/force) — the owner handles that.
 - **Never `git push`** — the owner pushes.
-- **Never commit scratch files or `target/`.** `.gitignore` them before the first commit; a
-  blanket `git add -A` has already swept agent scratch files into a commit once.
+- **Never commit scratch files, `target/`, `vendor/` or `dist/`.**
 - **American English** throughout.
 - Answer questions directly before proposing action.
