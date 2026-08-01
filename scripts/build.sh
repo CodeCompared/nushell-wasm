@@ -23,9 +23,9 @@ if ! rustup target list --installed | grep -q '^wasm32-wasip1$'; then
     rustup target add wasm32-wasip1
 fi
 
-# `[patch.crates-io]` points at vendor/nu-command, which is generated.
+# `[patch.crates-io]` points at vendor/nu-command, which is generated — and until it
+# exists cargo cannot even resolve this crate's manifest, so this has to come first.
 if [ ! -d vendor/nu-command ]; then
-    cargo fetch --quiet
     ./scripts/vendor-nu-command.sh
 fi
 
