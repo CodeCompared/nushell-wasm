@@ -13,3 +13,4 @@
 
 # Agent/dev scratch space — never commit
 .scratch/
+.claude/

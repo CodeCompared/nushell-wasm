@@ -1,0 +1,74 @@
+// Every example on the demo page, diffed against the local `nu`.
+//
+// The page is the first thing anyone sees, so an example that quietly behaves
+// differently in the browser than it does in a terminal is the worst possible
+// advertisement. Clicking Run and reading the output does not catch that; this does.
+
+import { strict as assert } from "node:assert";
+import { describe, it } from "node:test";
+
+import { GROUPS, PLAYGROUND, SEED_FILES } from "../demo/examples.js";
+import {
+    loadNushell,
+    localNushellVersion,
+    removeDirectory,
+    runLocalNushell,
+    writeSeedFiles,
+} from "./support.js";
+
+const available = localNushellVersion() !== null;
+
+/// Examples whose output cannot match, with the reason.
+///
+/// A directory's size is whatever the host filesystem says it is — 128 bytes on
+/// APFS, 4096 on ext4, and 0 in an in-memory filesystem that has no blocks to
+/// count. There is no number the browser could report that would match every
+/// machine, so these are held to "both engines run it" instead.
+const DIVERGES = new Map([
+    ["ls", "a directory's size comes from the host filesystem"],
+]);
+
+const EXAMPLES = [
+    { group: "playground", label: "the playground snippet", source: PLAYGROUND },
+    ...GROUPS.flatMap((group) =>
+        group.examples.map((example) => ({ group: group.title, ...example })),
+    ),
+];
+
+describe("the demo page examples", () => {
+    for (const { group, label, source } of EXAMPLES) {
+        it(`${group}: ${label}`, { skip: available ? false : "nu is not installed" }, async () => {
+            const nushell = await loadNushell(SEED_FILES);
+            const directory = writeSeedFiles(SEED_FILES);
+
+            try {
+                const browser = nushell.runCode(source);
+                const local = runLocalNushell(source, directory);
+
+                assert.ok(local.ok, `the local nu could not run this example: ${local.error}`);
+                assert.ok(
+                    browser.ok,
+                    `the demo page would show an error for this example: ${browser.error}`,
+                );
+
+                if (DIVERGES.has(source)) {
+                    assert.ok(browser.output.length > 0, "the example produced no output");
+                } else {
+                    assert.equal(browser.output, local.output);
+                }
+            } finally {
+                removeDirectory(directory);
+            }
+        });
+    }
+
+    it("seeds a filesystem the examples can actually use", async () => {
+        const nushell = await loadNushell(SEED_FILES);
+
+        // Several examples read these by name; a typo in the seed would only show up
+        // as a puzzling error on the page.
+        for (const path of ["readme.md", "servers.csv", "settings.json", "logs/monday.log"]) {
+            assert.ok(nushell.readFile(path) !== null, `${path} is missing from the demo seed`);
+        }
+    });
+});

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Nushell Wasm — a real Nushell in your browser</title>
+        <meta
+            name="description"
+            content="Nushell 0.114.1 compiled to WebAssembly, with a working filesystem. No server."
+        />
+        <link rel="stylesheet" href="demo.css" />
+        <link
+            rel="icon"
+            href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>&gt;</text></svg>"
+        />
+    </head>
+    <body>
+        <header class="masthead">
+            <h1>Nushell <span>Wasm</span></h1>
+            <p class="tagline">
+                Nushell 0.114.1 compiled to WebAssembly. Every example on this page runs a real
+                Nushell engine in your browser — no server, nothing sent anywhere.
+            </p>
+            <p class="status" id="status" role="status">Loading the engine…</p>
+        </header>
+
+        <main>
+            <section class="panel" id="playground-panel">
+                <h2>Playground</h2>
+                <p>
+                    Everything here shares one virtual filesystem, so a file you
+                    <code>save</code> in one example is there for the next one.
+                </p>
+                <div class="example" id="playground"></div>
+                <div class="filesystem">
+                    <h3>Virtual filesystem <code>/home/user</code></h3>
+                    <pre id="file-tree">…</pre>
+                </div>
+            </section>
+
+            <div id="examples"></div>
+
+            <section class="panel">
+                <h2>What a browser still cannot do</h2>
+                <ul class="limits">
+                    <li>
+                        <strong>External commands.</strong> There is no process to start, so
+                        <code>^grep</code> and friends report that rather than pretending.
+                    </li>
+                    <li>
+                        <strong>Networking.</strong> <code>http get</code> needs sockets.
+                    </li>
+                    <li>
+                        <strong>Threads.</strong> <code>par-each</code> cannot build a thread pool;
+                        <code>each</code> does the same work in order.
+                    </li>
+                    <li>
+                        <strong>Your own files.</strong> The filesystem is a page-lifetime one built
+                        in JavaScript. Nothing on your machine is readable from here, and everything
+                        you write is gone on reload.
+                    </li>
+                    <li>
+                        <strong>Directory sizes.</strong> <code>ls</code> reports a directory as
+                        <code>0 B</code>, because an in-memory filesystem has no blocks to count.
+                        Every other column matches what your terminal would print.
+                    </li>
+                </ul>
+            </section>
+        </main>
+
+        <footer>
+            <p>
+                Nushell is
+                <a href="https://github.com/nushell/nushell/blob/main/LICENSE">MIT licensed</a>. The
+                WASI host is
+                <a href="https://github.com/bjorn3/browser_wasi_shim">browser_wasi_shim</a>. Source
+                and build instructions:
+                <a href="https://github.com/brandonzylstra/nushell-wasm">nushell-wasm</a>.
+            </p>
+        </footer>
+
+        <script type="module" src="demo.js"></script>
+    </body>
+</html>

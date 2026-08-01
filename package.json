@@ -6,7 +6,8 @@
   "description": "Nushell 0.114.1 compiled to WebAssembly, with a filesystem",
   "scripts": {
     "build": "scripts/build.sh",
-    "test": "node --test 'tests/*.test.js'"
+    "test": "node --test 'tests/*.test.js'",
+    "demo": "node scripts/serve.mjs"
   },
   "devDependencies": {
     "@bjorn3/browser_wasi_shim": "^0.4.2"

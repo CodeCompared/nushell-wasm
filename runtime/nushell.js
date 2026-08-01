@@ -205,7 +205,11 @@ export async function createNushell({
     };
 }
 
-async function compile(wasm) {
+async function compile(source) {
+    // A caller that passes `fetch(url)` hands us a promise, and a promise is not a
+    // Response — without this it would fall through to fetching "[object Promise]".
+    const wasm = await source;
+
     if (wasm instanceof WebAssembly.Module) {
         return wasm;
     }
