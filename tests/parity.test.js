@@ -51,6 +51,44 @@ const SNIPPETS = {
         "2hr + 30min | into string",
         "{server: {ports: [80 443]}} | upsert server.ports.1 8443 | to json",
     ],
+    // Everything the demo page now shows off in "The shell, inspecting itself", plus
+    // the neighbors of each one. `scope commands | length` is deliberately absent:
+    // the two engines register different numbers of commands, which is the whole
+    // point of the project rather than a bug, so only per-command questions can be
+    // compared.
+    introspection: [
+        "module database { export-env { $env.TOKEN = 'abc' } }; overlay use database; $env.TOKEN",
+        "module database { export-env { $env.TOKEN = 'abc' } }; overlay use database; overlay hide database; $env.TOKEN? | describe",
+        "module colors { export def red [] { '#f00' } }; overlay use colors; overlay list",
+        "def double [n: int] { $n * 2 }; view source double",
+        'scope commands | where name == "ls" | select name category',
+        "help commands | where name =~ '^str ' | get name | first 5",
+        "[[a b]; [1 2]] | describe --detailed | get type",
+        "[1 2 3] | metadata | columns",
+        "$'(ansi red)stop(ansi reset)'",
+        "ansi --list | where name == red | get code",
+    ],
+    "text and formats": [
+        '"NAME   AGE\nada    36\ngrace  45" | detect columns',
+        '"NAME   AGE\nada    36\ngrace  45" | detect columns | get NAME',
+        "'<a><b>1</b></a>' | from xml | get content",
+        "[[a b]; [1 2]] | to html --partial --no-color",
+        '"https://example.com/a/b?q=1#top" | url parse',
+        "{scheme: https, host: example.com, path: /x} | url join",
+        '"nushell" | hash sha256',
+        '"nushell" | encode base64 | decode base64 | decode utf-8',
+        "1234567 | into string --group-digits",
+        "(3661 * 1sec) | format duration min",
+        "1234567b | format filesize MB",
+        '"file{1,2}.txt" | str expand',
+        "seq 1 5",
+        "seq char a e",
+        "[[id x]; [1 a]] | join ([[id y]; [1 b]]) id",
+        "[1 2 3 4] | chunks 2",
+        "[1 2 3] | zip [a b c]",
+        "{a: {b: 1}} | flatten",
+        "[[name]; [ada]] | enumerate",
+    ],
     filesystem: [
         "ls | get name | sort",
         "ls | where type == file | select name size",

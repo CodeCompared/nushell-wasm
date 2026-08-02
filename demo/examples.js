@@ -56,6 +56,10 @@ export const GROUPS = [
             { label: "Reduce", source: "[1 2 3 4 5] | reduce { |item, total| $total + $item }" },
             { label: "Records", source: "{name: nushell, version: 0.114.1, wasm: true} | transpose key value" },
             { label: "Count the distinct", source: "open servers.csv | get region | uniq --count" },
+            { label: "Join two tables on a key", source: `open servers.csv\n| select name region\n| join ([[region, owner]; [us-east, ada] [eu-west, grace] [us-west, alan]]) region` },
+            // The argument for structured data made in one example: text that only
+            // looks like a table becomes one, and then it can be queried.
+            { label: "Aligned text becomes a table", source: `"NAME        READY   STATUS    RESTARTS\nweb-7d4d    1/1     Running   0\ncache-2b1   1/1     Running   3\nworker-9f   0/1     Pending   0"\n| detect columns\n| where STATUS == Running\n| get NAME` },
         ],
     },
     {
@@ -67,6 +71,8 @@ export const GROUPS = [
             { label: "Table to TOML", source: "{server: {host: localhost, port: 8080}} | to toml" },
             { label: "Round-trip through nuon", source: "[[a b]; [1 2]] | to nuon | from nuon" },
             { label: "Markdown out", source: "open servers.csv | select name region | to md" },
+            { label: "XML in", source: `'<config><server host="localhost"><port>8080</port></server></config>'\n| from xml\n| get content` },
+            { label: "HTML out", source: "open servers.csv | select name region | to html --partial --no-color" },
         ],
     },
     {
@@ -116,6 +122,34 @@ export const GROUPS = [
             { label: "Filesizes are a type", source: "ls | where type == file | get size | math sum | into string" },
             { label: "Parse text into structure", source: `["user=ada id=7 role=admin" "user=grace id=12 role=owner"]\n| parse "user={user} id={id} role={role}"\n| into int id` },
             { label: "Cell paths reach in and back out", source: `let config = {server: {host: localhost, ports: [80 443]}}\n$config.server.ports.1\n$config | upsert server.host "example.com" | to json` },
+            { label: "URLs come apart and go back together", source: `"https://www.nushell.sh/book/pipelines.html?lang=en#tables" | url parse\n\n{scheme: https, host: example.com, path: /search, params: {q: nushell}} | url join` },
+            { label: "Hashes and encodings", source: `"nushell" | hash sha256\n"nushell" | encode base64\n"bnVzaGVsbA==" | decode base64 | decode utf-8` },
+            { label: "Numbers and units, printed for people", source: `1234567 | into string --group-digits\n(3661 * 1sec) | format duration min\n1234567b | format filesize MB` },
+            { label: "Sequences", source: `seq 1 5\nseq char a e` },
+        ],
+    },
+    {
+        title: "The shell, inspecting itself",
+        blurb:
+            "Nushell's scope, its command list, its overlays, and even its colors are " +
+            "ordinary values. You query the shell with the shell.",
+        examples: [
+            // Overlays are the reason people stop reaching for `source activate` and
+            // subshells: a module's environment goes on and comes back off in place.
+            {
+                label: "An overlay brings an environment with it",
+                source: `module database {\n    export-env { $env.DATABASE_URL = "postgres://localhost/dev" }\n    export def status [] { $"using ($env.DATABASE_URL)" }\n}\n\noverlay use database\nstatus`,
+            },
+            {
+                label: "And it comes back off again",
+                source: `module database {\n    export-env { $env.DATABASE_URL = "postgres://localhost/dev" }\n}\n\noverlay use database\noverlay hide database\n\n$env.DATABASE_URL? | describe`,
+            },
+            { label: "Read a command's source back", source: `def "greet person" [name: string] {\n    $"hello ($name)"\n}\n\nview source "greet person"` },
+            { label: "The command list is a table", source: `help commands\n| where name =~ '^str '\n| select name category\n| first 5` },
+            // The page renders escapes, so this prints as six colored blocks rather
+            // than as the escapes themselves.
+            { label: "The colors are values", source: `[red green yellow blue magenta cyan]\n| each { |color| $"(ansi $color)████(ansi reset) ($color)" }\n| str join (char newline)` },
+            { label: "What is in the pipeline", source: `[[a b]; [1 2]] | describe --detailed | get type\n[1 2 3] | metadata | columns` },
         ],
     },
 ];
