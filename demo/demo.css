@@ -1,303 +1,615 @@
-/* A page that gets out of the way of the output, which is the point. */
+/* The page is a specification document that happens to execute.
+ *
+ * The register is deliberate and not the usual one for a WebAssembly demo: an
+ * old-style serif for prose, wide-tracked monospace for every label, hairline rules
+ * instead of boxes and shadows, numbered sections — a technical memorandum. It suits
+ * the subject (a shell, documented) and it gets out of the way of the only thing
+ * that matters visually, which is Nushell's own output in a real terminal panel.
+ *
+ * No web fonts. A page whose tagline is "no server, nothing sent anywhere" has no
+ * business opening a connection to a font CDN, so the stacks below reach for faces a
+ * developer's machine is likely to already have and degrade in a considered order.
+ */
 
 :root {
-    --background: #fbfaf8;
-    --panel: #ffffff;
-    --ink: #1d1c1a;
-    --muted: #6b6862;
-    --line: #e2ded6;
-    --accent: #2f6f4e;
-    --accent-ink: #ffffff;
-    --terminal: #14171a;
-    --terminal-ink: #dfe4e8;
-    --failed: #a5352b;
+    color-scheme: light dark;
 
-    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-    --prose: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Helvetica, sans-serif;
+    /* Raw values are kept apart from the semantic tokens, so a light and a dark pair
+       can be recombined without hunting through the file. */
+    --paper-light: oklch(97.5% 0.008 85);
+    --paper-dark: oklch(17.5% 0.008 250);
+    --surface-light: oklch(99.5% 0.004 85);
+    --surface-dark: oklch(21% 0.009 250);
+    --ink-light: oklch(24% 0.012 60);
+    --ink-dark: oklch(91% 0.008 85);
+    --quiet-light: oklch(52% 0.012 60);
+    --quiet-dark: oklch(64% 0.012 85);
+    --rule-light: oklch(88% 0.008 75);
+    --rule-dark: oklch(30% 0.012 250);
+    --signal-light: oklch(48% 0.12 152);
+    --signal-dark: oklch(76% 0.15 152);
+
+    --paper: var(--paper-light);
+    --surface: var(--surface-light);
+    --ink: var(--ink-light);
+    --quiet: var(--quiet-light);
+    --rule: var(--rule-light);
+    --signal: var(--signal-light);
+
+    /* The terminal is the same in both themes. It is a terminal. */
+    --terminal: oklch(16% 0.012 250);
+    --terminal-ink: oklch(88% 0.01 250);
+    --terminal-rule: oklch(28% 0.015 250);
+
+    --display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua",
+        "Hoefler Text", Georgia, serif;
+    --mono: "Berkeley Mono", "JetBrains Mono", "IBM Plex Mono", "SF Mono", ui-monospace,
+        Menlo, Consolas, monospace;
+
+    --measure: 34rem;
+    --rail: 13rem;
 
     /* The 16 terminal colors the output is drawn in. Nushell asks for bright black
-       for table gridlines and bold green for headers, so this is where "gray
-       gridlines, bright text" is actually decided. Tuned for the dark output panel,
-       which is dark in both page themes. */
-    --ansi-black: #3b4048;
-    --ansi-red: #e06c75;
-    --ansi-green: #98c379;
-    --ansi-yellow: #e5c07b;
-    --ansi-blue: #61afef;
-    --ansi-magenta: #c678dd;
-    --ansi-cyan: #56b6c2;
-    --ansi-white: #dfe4e8;
-    --ansi-bright-black: #6b7480;
-    --ansi-bright-red: #ef8a91;
-    --ansi-bright-green: #b3d99a;
-    --ansi-bright-yellow: #f0d3a0;
-    --ansi-bright-blue: #8cc4f5;
-    --ansi-bright-magenta: #d79bea;
-    --ansi-bright-cyan: #7fcbd4;
-    --ansi-bright-white: #ffffff;
+       for gridlines and bold green for headers, so this is where "gray gridlines,
+       bright values" is actually decided. Tuned against --terminal. */
+    --ansi-black: oklch(32% 0.012 250);
+    --ansi-red: oklch(68% 0.16 22);
+    --ansi-green: oklch(78% 0.15 145);
+    --ansi-yellow: oklch(84% 0.12 85);
+    --ansi-blue: oklch(72% 0.12 240);
+    --ansi-magenta: oklch(72% 0.15 320);
+    --ansi-cyan: oklch(78% 0.1 200);
+    --ansi-white: oklch(88% 0.01 250);
+    --ansi-bright-black: oklch(55% 0.015 250);
+    --ansi-bright-red: oklch(76% 0.14 22);
+    --ansi-bright-green: oklch(86% 0.13 145);
+    --ansi-bright-yellow: oklch(90% 0.1 85);
+    --ansi-bright-blue: oklch(80% 0.1 240);
+    --ansi-bright-magenta: oklch(80% 0.13 320);
+    --ansi-bright-cyan: oklch(86% 0.08 200);
+    --ansi-bright-white: oklch(98% 0.003 250);
 }
 
 @media (prefers-color-scheme: dark) {
     :root {
-        --background: #16181a;
-        --panel: #1e2124;
-        --ink: #e8e6e1;
-        --muted: #9b9791;
-        --line: #31363b;
-        --accent: #56a97b;
-        --accent-ink: #10221a;
-        --terminal: #0f1113;
-        --failed: #e8837a;
+        --paper: var(--paper-dark);
+        --surface: var(--surface-dark);
+        --ink: var(--ink-dark);
+        --quiet: var(--quiet-dark);
+        --rule: var(--rule-dark);
+        --signal: var(--signal-dark);
     }
 }
 
-* {
+*,
+*::before,
+*::after {
     box-sizing: border-box;
 }
 
 body {
     margin: 0;
-    padding: 0 1.25rem 4rem;
-    background: var(--background);
+    background: var(--paper);
     color: var(--ink);
-    font-family: var(--prose);
-    line-height: 1.55;
+    font-family: var(--display);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
 }
 
-main,
-.masthead,
-footer {
-    max-width: 54rem;
-    margin: 0 auto;
+::selection {
+    background: color-mix(in oklch, var(--signal) 25%, transparent);
 }
 
+a {
+    color: inherit;
+    text-decoration-color: color-mix(in oklch, var(--signal) 60%, transparent);
+    text-underline-offset: 0.2em;
+    text-decoration-thickness: 1px;
+}
+
+a:hover {
+    color: var(--signal);
+}
+
+:focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+    border-radius: 2px;
+}
+
+/* ─── The label voice ──────────────────────────────────────────────────────
+   Every piece of chrome — section numbers, field labels, the status line — is set
+   in tracked-out monospace, and prose is the serif. Nothing is set in a UI sans,
+   which is most of what keeps the page from looking like every other demo. */
+
+.label {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--quiet);
+}
+
+/* ─── Masthead ─────────────────────────────────────────────────────────── */
+
 .masthead {
-    padding: 3.5rem 0 2rem;
-    text-align: center;
+    max-width: 62rem;
+    margin: 0 auto;
+    padding: clamp(3rem, 9vw, 6.5rem) 1.5rem clamp(2rem, 5vw, 3.5rem);
+    border-bottom: 1px solid var(--rule);
+}
+
+.colophon {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.75rem;
+    margin-bottom: 1.5rem;
 }
 
 .masthead h1 {
     margin: 0;
-    font-size: clamp(2.25rem, 6vw, 3.25rem);
-    letter-spacing: -0.02em;
+    font-size: clamp(2.75rem, 9vw, 5rem);
+    font-weight: 400;
+    line-height: 0.95;
+    letter-spacing: -0.025em;
+    text-wrap: balance;
 }
 
-.masthead h1 span {
-    color: var(--accent);
+.masthead h1 em {
+    font-style: italic;
+    color: var(--signal);
 }
 
 .tagline {
-    margin: 0.75rem auto 0;
-    max-width: 34rem;
-    color: var(--muted);
+    max-width: var(--measure);
+    margin: 1.75rem 0 0;
+    color: var(--quiet);
+    font-size: 1.125rem;
+    text-wrap: pretty;
 }
 
 .status {
-    display: inline-block;
-    margin-top: 1.5rem;
-    padding: 0.4rem 0.9rem;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--panel);
-    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 2rem 0 0;
     font-family: var(--mono);
-    font-size: 0.8rem;
+    font-size: 0.78rem;
+    color: var(--quiet);
+}
+
+.status::before {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: currentcolor;
+    animation: pulse 1.6s ease-in-out infinite;
 }
 
 .status.ready {
-    border-color: var(--accent);
-    color: var(--accent);
+    color: var(--signal);
+}
+
+.status.ready::before,
+.status.failed::before {
+    animation: none;
 }
 
 .status.failed {
-    border-color: var(--failed);
-    color: var(--failed);
+    color: var(--ansi-red);
 }
 
-.panel {
-    margin: 2.5rem 0;
-    padding: 1.75rem;
-    border: 1px solid var(--line);
-    border-radius: 0.9rem;
-    background: var(--panel);
+@keyframes pulse {
+    50% {
+        opacity: 0.25;
+    }
 }
 
-.panel > h2 {
+/* ─── Page frame: a spine of section links, and the content ─────────────── */
+
+.frame {
+    display: grid;
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    gap: clamp(2rem, 5vw, 4rem);
+    max-width: 62rem;
+    margin: 0 auto;
+    padding: 0 1.5rem 6rem;
+}
+
+.spine {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    max-height: 100dvh;
+    padding: 3rem 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.spine ol {
     margin: 0;
-    font-size: 1.4rem;
-    letter-spacing: -0.01em;
+    padding: 0;
+    list-style: none;
 }
 
-.panel > p {
-    margin: 0.5rem 0 0;
-    color: var(--muted);
-    max-width: 46rem;
+.spine li + li {
+    margin-top: 0.55rem;
 }
+
+.spine a {
+    display: grid;
+    grid-template-columns: 2.1rem 1fr;
+    align-items: baseline;
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    line-height: 1.35;
+    color: var(--quiet);
+    text-decoration: none;
+}
+
+.spine a:hover,
+.spine a[aria-current="true"] {
+    color: var(--ink);
+}
+
+.spine a[aria-current="true"] .spine-number {
+    color: var(--signal);
+}
+
+.spine-number {
+    color: color-mix(in oklch, var(--quiet) 65%, transparent);
+    font-variant-numeric: tabular-nums;
+}
+
+.content {
+    min-width: 0;
+    padding-top: 3rem;
+}
+
+/* ─── Sections ─────────────────────────────────────────────────────────── */
+
+.section {
+    margin-top: 5.5rem;
+    scroll-margin-top: 2rem;
+}
+
+/* The sections after the first live inside their own wrapper, so an adjacent-sibling
+   rule would miss the boundary between the playground and the first group. */
+#playground-section {
+    margin-top: 0;
+}
+
+.section-head {
+    padding-bottom: 1.25rem;
+    border-bottom: 1px solid var(--rule);
+}
+
+.section-head h2 {
+    display: grid;
+    grid-template-columns: 3rem 1fr;
+    align-items: baseline;
+    margin: 0;
+    font-size: clamp(1.5rem, 3.5vw, 2rem);
+    font-weight: 400;
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+}
+
+.section-number {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    letter-spacing: 0.1em;
+    color: var(--signal);
+}
+
+.section-head p {
+    max-width: var(--measure);
+    margin: 0.9rem 0 0 3rem;
+    color: var(--quiet);
+    text-wrap: pretty;
+}
+
+/* ─── One example ──────────────────────────────────────────────────────── */
 
 .example {
-    margin-top: 1.75rem;
+    margin-top: 2.5rem;
+}
+
+.example-head {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    margin-bottom: 0.7rem;
 }
 
 .example h3 {
-    margin: 0 0 0.5rem;
-    font-size: 0.95rem;
-    font-weight: 600;
-    color: var(--muted);
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 400;
+    font-style: italic;
+}
+
+.example-number {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.08em;
+    color: color-mix(in oklch, var(--quiet) 70%, transparent);
+    font-variant-numeric: tabular-nums;
+}
+
+.editor {
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    background: var(--surface);
+    transition: border-color 120ms ease;
+}
+
+.editor:focus-within {
+    border-color: color-mix(in oklch, var(--signal) 55%, var(--rule));
 }
 
 textarea.source {
     display: block;
     width: 100%;
-    padding: 0.85rem 1rem;
-    border: 1px solid var(--line);
-    border-radius: 0.55rem 0.55rem 0 0;
-    border-bottom: none;
-    background: var(--background);
+    padding: 0.95rem 1.1rem 0.8rem;
+    border: none;
+    background: none;
     color: var(--ink);
     font-family: var(--mono);
-    font-size: 0.86rem;
-    line-height: 1.6;
+    font-size: 0.855rem;
+    line-height: 1.65;
     resize: none;
     tab-size: 4;
 }
 
 textarea.source:focus {
-    outline: 2px solid var(--accent);
-    outline-offset: -2px;
+    outline: none;
 }
 
 .controls {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--line);
-    border-radius: 0 0 0.55rem 0.55rem;
-    background: var(--background);
+    gap: 0.85rem;
+    padding: 0.45rem 0.6rem 0.45rem 1.1rem;
+    border-top: 1px solid var(--rule);
 }
 
 .controls button {
-    padding: 0.3rem 1.1rem;
-    border: none;
-    border-radius: 0.4rem;
-    background: var(--accent);
-    color: var(--accent-ink);
-    font: inherit;
-    font-size: 0.85rem;
-    font-weight: 600;
+    padding: 0.28rem 0.95rem;
+    border: 1px solid color-mix(in oklch, var(--signal) 45%, transparent);
+    border-radius: 2px;
+    background: color-mix(in oklch, var(--signal) 10%, transparent);
+    color: var(--signal);
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
     cursor: pointer;
+    transition:
+        background 120ms ease,
+        color 120ms ease;
+}
+
+.controls button:hover:not(:disabled) {
+    background: var(--signal);
+    color: var(--paper);
 }
 
 .controls button:disabled {
-    opacity: 0.45;
+    opacity: 0.4;
     cursor: progress;
 }
 
 .hint {
-    color: var(--muted);
-    font-size: 0.75rem;
     font-family: var(--mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.04em;
+    color: color-mix(in oklch, var(--quiet) 75%, transparent);
 }
 
+/* ─── The terminal ─────────────────────────────────────────────────────── */
+
 pre.output {
-    margin: 0.6rem 0 0;
-    padding: 0.9rem 1rem;
-    border-radius: 0.55rem;
+    /* A complex surface with its own visual context, dark in both page themes —
+       the case component-level `color-scheme` is for. It sets its own background,
+       so there is no risk of mixing color pairs from two schemes. */
+    color-scheme: only dark;
+
+    margin: 0.55rem 0 0;
+    padding: 0.95rem 1.1rem;
+    border-radius: 3px;
+    /* The hairline is doing real work in dark mode, where the panel and the page are
+       within a few percent of each other in lightness. */
+    border: 1px solid var(--terminal-rule);
     background: var(--terminal);
     color: var(--terminal-ink);
     font-family: var(--mono);
-    font-size: 0.84rem;
-    /* Nushell draws its tables out of box-drawing characters, and the vertical
-       ones only join up when the line box is the height of the glyph. Any of the
-       usual comfortable-reading values leaves the table looking dashed. */
+    font-size: 0.83rem;
+    /* Nushell draws its tables out of box-drawing characters, and the vertical ones
+       only join up when the line box is the height of the glyph. Any comfortable
+       reading value leaves the table looking dashed. */
     line-height: 1.2;
-    overflow-x: auto;
     white-space: pre;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--terminal-rule) transparent;
+    animation: reveal 180ms ease-out;
 }
 
-/* Errors keep their own color scheme from miette, so only the ones with no color
-   at all fall back to this. */
+@keyframes reveal {
+    from {
+        opacity: 0;
+        transform: translateY(-2px);
+    }
+}
+
 pre.output.failed {
-    color: var(--failed);
+    box-shadow: inset 2px 0 0 color-mix(in oklch, var(--ansi-red) 70%, transparent);
 }
 
-pre.output.failed span {
-    color: inherit;
-}
+/* ─── The filesystem panel ─────────────────────────────────────────────── */
 
 .filesystem {
-    margin-top: 2rem;
-    padding-top: 1.25rem;
-    border-top: 1px solid var(--line);
+    margin-top: 2.75rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--rule);
 }
 
-.filesystem h3 {
+.filesystem-head {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    margin: 0 0 0.5rem;
-    font-size: 0.95rem;
-    color: var(--muted);
+    gap: 0.75rem;
+    margin-bottom: 0.9rem;
+}
+
+.filesystem-head .path {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: color-mix(in oklch, var(--quiet) 80%, transparent);
 }
 
 #reset {
     margin-left: auto;
-    padding: 0.2rem 0.8rem;
-    border: 1px solid var(--line);
-    border-radius: 0.4rem;
-    background: transparent;
-    color: var(--muted);
-    font: inherit;
-    font-size: 0.78rem;
+    padding: 0.22rem 0.7rem;
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    background: none;
+    color: var(--quiet);
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
     cursor: pointer;
+    transition:
+        border-color 120ms ease,
+        color 120ms ease;
 }
 
 #reset:hover:not(:disabled) {
-    border-color: var(--accent);
-    color: var(--accent);
+    border-color: var(--signal);
+    color: var(--signal);
 }
 
 #reset:disabled {
-    opacity: 0.45;
+    opacity: 0.4;
     cursor: progress;
 }
 
 #file-tree {
     margin: 0;
     font-family: var(--mono);
-    font-size: 0.84rem;
-    color: var(--ink);
+    font-size: 0.8rem;
+    line-height: 1.55;
+    color: var(--quiet);
     white-space: pre;
     overflow-x: auto;
 }
 
+/* ─── Limits and footer ────────────────────────────────────────────────── */
+
 .limits {
-    margin: 1rem 0 0;
-    padding-left: 1.2rem;
-    color: var(--muted);
+    max-width: var(--measure);
+    margin: 1.75rem 0 0 3rem;
+    padding: 0;
+    list-style: none;
 }
 
 .limits li {
-    margin-bottom: 0.5rem;
+    margin-bottom: 0.85rem;
+    padding-left: 1.4rem;
+    text-indent: -1.4rem;
+    color: var(--quiet);
+    text-wrap: pretty;
+}
+
+.limits li::before {
+    content: "—";
+    display: inline-block;
+    width: 1.4rem;
+    text-indent: 0;
+    color: var(--signal);
+}
+
+.limits strong {
+    font-weight: 400;
+    font-style: italic;
+    color: var(--ink);
 }
 
 code {
-    padding: 0.05em 0.35em;
-    border-radius: 0.3rem;
-    background: var(--background);
-    border: 1px solid var(--line);
+    padding: 0.05em 0.3em;
+    border-radius: 2px;
+    background: color-mix(in oklch, var(--ink) 7%, transparent);
     font-family: var(--mono);
-    font-size: 0.85em;
+    font-size: 0.84em;
 }
 
 footer {
-    margin-top: 3rem;
-    text-align: center;
-    color: var(--muted);
-    font-size: 0.85rem;
+    max-width: 62rem;
+    margin: 0 auto;
+    padding: 2.5rem 1.5rem 4rem;
+    border-top: 1px solid var(--rule);
 }
 
-a {
-    color: var(--accent);
+footer p {
+    max-width: var(--measure);
+    margin: 0;
+    color: var(--quiet);
+    font-size: 0.95rem;
+    text-wrap: pretty;
+}
+
+/* ─── Narrow screens ───────────────────────────────────────────────────── */
+
+@media (width < 60rem) {
+    .frame {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0;
+    }
+
+    .spine {
+        position: static;
+        max-height: none;
+        padding: 2rem 0 0;
+        border-bottom: 1px solid var(--rule);
+    }
+
+    .spine ol {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem 1.25rem;
+        padding-bottom: 1.5rem;
+    }
+
+    .spine li + li {
+        margin-top: 0;
+    }
+
+    .content {
+        padding-top: 2.5rem;
+    }
+
+    .section-head h2 {
+        grid-template-columns: 2.4rem 1fr;
+    }
+
+    .section-head p,
+    .limits {
+        margin-left: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+    }
 }

@@ -10,13 +10,13 @@ const fileTree = document.getElementById("file-tree");
 /// The modifier this machine's keyboard actually has.
 ///
 /// Apple hardware means Command; Windows, Linux and the BSDs mean Control. The
-/// shortcut itself accepts either — only the label changes, because showing
-/// someone a key their keyboard does not have is worse than showing nothing.
+/// shortcut itself accepts either — only the label changes, because showing someone
+/// a key their keyboard does not have is worse than showing nothing.
 ///
-/// `userAgentData` reports "macOS"; the older `platform` reports "MacIntel" —
-/// and so does an iPad since iPadOS 13, unless the browser is in mobile mode, in
-/// which case it says "iPad". Every Apple platform is matched: any keyboard
-/// paired with one of them has a Command key and no Control-Enter convention.
+/// `userAgentData` reports "macOS"; the older `platform` reports "MacIntel" — and so
+/// does an iPad since iPadOS 13, unless the browser is in mobile mode, in which case
+/// it says "iPad". Every Apple platform is matched: any keyboard paired with one of
+/// them has a Command key and no Control-Enter convention.
 const RUN_MODIFIER = /mac|iphone|ipad|ipod/i.test(
     navigator.userAgentData?.platform ?? navigator.platform ?? "",
 )
@@ -25,22 +25,41 @@ const RUN_MODIFIER = /mac|iphone|ipad|ipod/i.test(
 
 let nushell;
 
-/// Builds one runnable example: source, a Run button, and somewhere for output.
-function buildExample(container, { label, source }) {
-    const example = document.createElement("div");
+/// Two digits, so the section and example numbers stay in one column.
+function number(value) {
+    return String(value).padStart(2, "0");
+}
+
+/// Builds one runnable example: a numbered heading, the source, and a terminal.
+function buildExample(container, { label, source }, ordinal) {
+    const example = document.createElement("article");
     example.className = "example";
 
     if (label) {
+        const head = document.createElement("div");
+        head.className = "example-head";
+
+        const index = document.createElement("span");
+        index.className = "example-number";
+        index.setAttribute("aria-hidden", "true");
+        index.textContent = number(ordinal);
+
         const heading = document.createElement("h3");
         heading.textContent = label;
-        example.append(heading);
+
+        head.append(index, heading);
+        example.append(head);
     }
 
-    const editor = document.createElement("textarea");
-    editor.className = "source";
-    editor.value = source;
-    editor.spellcheck = false;
-    editor.rows = source.split("\n").length;
+    const editor = document.createElement("div");
+    editor.className = "editor";
+
+    const field = document.createElement("textarea");
+    field.className = "source";
+    field.value = source;
+    field.spellcheck = false;
+    field.rows = source.split("\n").length;
+    field.setAttribute("aria-label", label ? `Source for: ${label}` : "Nushell source");
 
     const controls = document.createElement("div");
     controls.className = "controls";
@@ -51,32 +70,34 @@ function buildExample(container, { label, source }) {
 
     const hint = document.createElement("span");
     hint.className = "hint";
-    hint.textContent = `editable — ${RUN_MODIFIER} + Enter`;
+    hint.textContent = `editable · ${RUN_MODIFIER} + Enter`;
 
     const output = document.createElement("pre");
     output.className = "output";
     output.hidden = true;
+    output.tabIndex = 0;
 
     controls.append(run, hint);
-    example.append(editor, controls, output);
+    editor.append(field, controls);
+    example.append(editor, output);
     container.append(example);
 
     const evaluate = () => {
-        const result = nushell.runCode(editor.value);
+        const result = nushell.runCode(field.value);
         const text = result.ok
             ? result.output || "(no output)"
             : `${result.output}${result.error}`;
 
         output.hidden = false;
-        // `renderAnsi` escapes everything it does not turn into a span, so this is
-        // not a way for snippet output to inject markup into the page.
+        // `renderAnsi` escapes everything it does not turn into a span, so this is not
+        // a way for snippet output to inject markup into the page.
         output.innerHTML = renderAnsi(text);
         output.classList.toggle("failed", !result.ok);
         refreshFileTree();
     };
 
     run.addEventListener("click", evaluate);
-    editor.addEventListener("keydown", (event) => {
+    field.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
             evaluate();
@@ -84,11 +105,95 @@ function buildExample(container, { label, source }) {
     });
 
     // Keep the box the size of its contents while it is being edited.
-    editor.addEventListener("input", () => {
-        editor.rows = Math.max(2, editor.value.split("\n").length);
+    field.addEventListener("input", () => {
+        field.rows = Math.max(2, field.value.split("\n").length);
     });
 
     return run;
+}
+
+/// Adds one entry to the spine, and hands back the link.
+function addSpineEntry(spine, identifier, ordinal, title) {
+    const entry = document.createElement("li");
+    const link = document.createElement("a");
+    link.href = `#${identifier}`;
+
+    const index = document.createElement("span");
+    index.className = "spine-number";
+    index.setAttribute("aria-hidden", "true");
+    index.textContent = ordinal;
+
+    const name = document.createElement("span");
+    name.textContent = title;
+
+    link.append(index, name);
+    entry.append(link);
+    spine.append(entry);
+    return link;
+}
+
+/// Builds one titled section of examples, and its entry in the spine.
+function buildSection(group, index, spine) {
+    const identifier = `section-${index}`;
+    const ordinal = number(index);
+
+    const section = document.createElement("section");
+    section.className = "section";
+    section.id = identifier;
+
+    const head = document.createElement("div");
+    head.className = "section-head";
+
+    const heading = document.createElement("h2");
+    const headingNumber = document.createElement("span");
+    headingNumber.className = "section-number";
+    headingNumber.setAttribute("aria-hidden", "true");
+    headingNumber.textContent = ordinal;
+    const headingText = document.createElement("span");
+    headingText.textContent = group.title;
+    heading.append(headingNumber, headingText);
+
+    const blurb = document.createElement("p");
+    blurb.textContent = group.blurb;
+
+    head.append(heading, blurb);
+    section.append(head);
+
+    addSpineEntry(spine, identifier, ordinal, group.title);
+    return section;
+}
+
+/// Marks the section the reader is in, so the spine says where they are.
+function followScroll() {
+    const links = new Map(
+        [...document.querySelectorAll(".spine a")].map((link) => [
+            link.getAttribute("href").slice(1),
+            link,
+        ]),
+    );
+
+    const observer = new IntersectionObserver(
+        (entries) => {
+            for (const entry of entries) {
+                if (entry.isIntersecting) {
+                    for (const link of links.values()) {
+                        link.removeAttribute("aria-current");
+                    }
+                    links.get(entry.target.id)?.setAttribute("aria-current", "true");
+                }
+            }
+        },
+        // A band across the top: the section whose heading has just passed under the
+        // top of the window is the one being read.
+        { rootMargin: "0px 0px -70% 0px" },
+    );
+
+    for (const identifier of links.keys()) {
+        const section = document.getElementById(identifier);
+        if (section !== null) {
+            observer.observe(section);
+        }
+    }
 }
 
 function refreshFileTree() {
@@ -112,10 +217,10 @@ function refreshFileTree() {
 
 /// Throws the filesystem away and starts over with the seed files.
 ///
-/// Nothing resets on its own: the whole point of one shared filesystem is that a
-/// file saved by one example is there for the next one, and quietly undoing that
-/// between runs would make the examples lie about what they do. But a person who has
-/// deleted `servers.csv` should not have to reload the page.
+/// Nothing resets on its own: the whole point of one shared filesystem is that a file
+/// saved by one example is there for the next one, and quietly undoing that between
+/// runs would make the examples lie about what they do. But a person who has deleted
+/// `servers.csv` should not have to reload the page.
 async function reset(module) {
     nushell = await createNushell({ wasm: module, files: SEED_FILES, color: true });
     refreshFileTree();
@@ -123,30 +228,31 @@ async function reset(module) {
 
 async function main() {
     const buttons = [];
+    const spine = document.getElementById("spine-list");
 
-    buttons.push(buildExample(document.getElementById("playground"), { source: PLAYGROUND }));
+    addSpineEntry(spine, "playground-section", "00", "Playground");
+    buttons.push(
+        buildExample(document.getElementById("playground"), { source: PLAYGROUND }, 0),
+    );
 
     const examples = document.getElementById("examples");
-    for (const group of GROUPS) {
-        const section = document.createElement("section");
-        section.className = "panel";
+    let ordinal = 0;
 
-        const heading = document.createElement("h2");
-        heading.textContent = group.title;
-
-        const blurb = document.createElement("p");
-        blurb.textContent = group.blurb;
-
-        section.append(heading, blurb);
+    for (const [index, group] of GROUPS.entries()) {
+        const section = buildSection(group, index + 1, spine);
         for (const example of group.examples) {
-            buttons.push(buildExample(section, example));
+            ordinal += 1;
+            buttons.push(buildExample(section, example, ordinal));
         }
         examples.append(section);
     }
 
+    addSpineEntry(spine, "limits", "99", "Limits");
+    followScroll();
+
     const started = performance.now();
-    // Compiled once and kept: resetting the filesystem re-instantiates the module,
-    // and compiling thirteen megabytes again for that would be absurd.
+    // Compiled once and kept: resetting the filesystem re-instantiates the module, and
+    // compiling thirteen megabytes again for that would be absurd.
     const module = await WebAssembly.compileStreaming(
         fetch(new URL("../dist/nushell.wasm", import.meta.url)),
     );
@@ -167,7 +273,7 @@ async function main() {
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
 
     status.textContent =
-        `Ready in ${seconds}s — ${commands} commands, ${filesystem} of them filesystem commands.`;
+        `Ready in ${seconds}s · ${commands} commands, ${filesystem} of them filesystem`;
     status.classList.add("ready");
 
     for (const button of buttons) {
