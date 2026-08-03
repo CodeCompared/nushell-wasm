@@ -153,7 +153,7 @@ Verifying — Diff Against Local nu
 ---------------------------------
 
 The browser build and the local `nu` are pinned to the **same** 0.114.1 deliberately:
-that is what makes a local run predictive. The suite exploits it — **149 of 184 tests run a
+that is what makes a local run predictive. The suite exploits it — **149 of 197 tests run a
 snippet in both engines and compare byte for byte**, filesystem and SQLite included, seeded
 from the same files. `tests/demo.test.js` does it for every example on the demo page, so the page
 cannot drift into showing something a terminal would not print.

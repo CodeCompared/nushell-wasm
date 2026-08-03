@@ -1,8 +1,10 @@
 http get in the browser — findings
 ==================================
 
-*Investigated 2026-08-01. Nothing here is built; this is the record of what it would
-take and what it would cost, so the decision does not have to be re-derived.*
+*Investigated 2026-08-01. Updated 2026-08-02, when the central assumption was
+tested rather than assumed — see "Proven" below. Still not built; this is the record
+of what it would take and what it would cost, so the decision does not have to be
+re-derived.*
 
 The short version
 -----------------
@@ -138,3 +140,82 @@ Verdict
 Worth doing if `http get` demos are a goal in themselves. Not worth doing to close a
 capability gap, because it does not close it — it narrows it to "CORS-friendly hosts
 only", and every honest description of the build would still have to say so.
+
+
+Proven, 2026-08-02
+------------------
+
+Everything above was reasoning about code. Two of the three problems have now been
+*run*, and both came out better than the argument suggested.
+
+**ureq 3.3.0 compiles for `wasm32-wasip1` on its own** — `default-features = false`
+with `charset`, `gzip` and `json` — and needs no patch to do it.
+
+**A transport that never opens a socket drives a complete exchange.** A crate
+compiled to wasm and run under WASI in Node performed
+`GET http://api.example.com/things?limit=2` against a `Connector` whose transport
+holds the request bytes and hands back canned response bytes, and ureq parsed the
+result correctly:
+
+```
+status=200 OK content-type=application/json body=[{"id":1,"tag":"a"},{"id":2,"tag":"b"}]
+```
+
+The whole transport is three methods, and the shape is the answer to "how would the
+host call fit in":
+
+```rust
+impl Transport for HostTransport {
+    fn buffers(&mut self) -> &mut dyn Buffers { &mut self.buffers }
+
+    /// ureq has written `amount` bytes of the request. Keep them.
+    fn transmit_output(&mut self, amount: usize, _: NextTimeout) -> Result<(), Error> {
+        self.request.extend_from_slice(&self.buffers.output()[..amount]);
+        Ok(())
+    }
+
+    /// The first read is the whole exchange: hand the request to the host, get the
+    /// response bytes, then serve them into ureq's input buffer a bufferful at a time.
+    fn await_input(&mut self, _: NextTimeout) -> Result<bool, Error> {
+        if self.response.is_none() {
+            self.response = Some(host_round_trip(&self.request));   // ← the host call
+        }
+        …
+    }
+}
+```
+
+Two details that cost time and would cost it again:
+
+* `await_input` returns `Result<bool, Error>` — `true` while bytes were added. The
+  older signature in the notes was wrong.
+* ureq insists on a resolver even when nothing resolves. A placeholder `Resolver`
+  handing back one `0.0.0.0:0` is enough, but it has to `push` onto the
+  `ResolvedSocketAddrs`; building one with `from_fn` and calling `truncate(1)` panics
+  inside ureq-proto with `assertion failed: len <= self.len`, because `from_fn` leaves
+  the length at zero.
+
+So the response has to be *serialized back into wire format* — status line, headers,
+blank line, body — which is what the host call returns. That is a few lines, not a
+protocol implementation, and it is what keeps ureq's redirect handling, header
+parsing and decompression in play rather than reimplemented.
+
+What is left
+------------
+
+1. **The `nu-command` patch.** Split an `http` feature out of `network` that keeps
+   `ureq`, `url` and `multipart-rs` and drops `dns-lookup` (the host resolves names —
+   the connector never sees a hostname) and `update-informer` (pointless in a
+   browser). Then have `client.rs` build its agent from the wasm connector on wasm and
+   the interruptible TCP one everywhere else.
+2. **The host import.** The module is currently a clean WASI reactor importing only
+   `wasi_snapshot_preview1`. This adds a `nushell` import namespace that every host
+   has to supply — the browser, and the Node test harness.
+3. **Blocking, per host.** In a browser worker, synchronous `XMLHttpRequest`. In Node,
+   `Atomics.wait` on a `SharedArrayBuffer` with a helper worker doing the fetch —
+   Node allows `Atomics.wait` on its main thread, so the in-thread engine can do this
+   too. Both are genuinely blocking, which is what the transport needs.
+4. **Tests**, which would be the first in the suite to touch the network.
+
+Step 3's prerequisite is done: [the engine moved into a worker](../runtime/nushell.js)
+on 2026-08-02, so there is somewhere for a blocking call to block.

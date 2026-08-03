@@ -94,7 +94,7 @@ Two pieces make it work:
   a channel — which never completes without threads — so on wasm it walks on the
   calling thread instead.
 
-* **A host, in `runtime/nushell.js`.** WASI means every file operation arrives in
+* **A host, in `runtime/engine.js`.** WASI means every file operation arrives in
   JavaScript as a preview 1 call, which an in-memory filesystem answers. The host
   also supplies `$env` (including `PWD`, which the old build did not have at all) and
   keeps modification times.
@@ -106,7 +106,7 @@ Verifying
 ---------
 
 The browser build and the local `nu` are pinned to the same 0.114.1 on purpose, and
-the test suite exploits that: 149 of the 184 tests run a snippet in both and compare
+the test suite exploits that: 149 of the 197 tests run a snippet in both and compare
 byte for byte, filesystem and all. Every example on the demo page is one of them.
 
 ```sh
