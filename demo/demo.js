@@ -1,6 +1,6 @@
 // The demo page. Loads the engine once, then wires every example to it.
 
-import { createNushell } from "../runtime/nushell.js";
+import { createNushellWorker } from "../runtime/nushell.js";
 import { renderAnsi } from "./ansi.js";
 import { GROUPS, PLAYGROUND, SEED_FILES } from "./examples.js";
 
@@ -82,18 +82,33 @@ function buildExample(container, { label, source }, ordinal) {
     example.append(editor, output);
     container.append(example);
 
-    const evaluate = () => {
-        const result = nushell.runCode(field.value);
-        const text = result.ok
-            ? result.output || "(no output)"
-            : `${result.output}${result.error}`;
+    // The engine answers from a worker now, so this waits — and the page stays
+    // responsive while it does. The button says so and refuses a second run rather
+    // than queuing one behind the first.
+    const evaluate = async () => {
+        if (run.disabled) {
+            return;
+        }
 
-        output.hidden = false;
-        // `renderAnsi` escapes everything it does not turn into a span, so this is not
-        // a way for snippet output to inject markup into the page.
-        output.innerHTML = renderAnsi(text);
-        output.classList.toggle("failed", !result.ok);
-        refreshFileTree();
+        run.disabled = true;
+        run.textContent = "Running";
+
+        try {
+            const result = await nushell.runCode(field.value);
+            const text = result.ok
+                ? result.output || "(no output)"
+                : `${result.output}${result.error}`;
+
+            output.hidden = false;
+            // `renderAnsi` escapes everything it does not turn into a span, so this is
+            // not a way for snippet output to inject markup into the page.
+            output.innerHTML = renderAnsi(text);
+            output.classList.toggle("failed", !result.ok);
+            await refreshFileTree();
+        } finally {
+            run.textContent = "Run";
+            run.disabled = false;
+        }
     };
 
     run.addEventListener("click", evaluate);
@@ -196,22 +211,22 @@ function followScroll() {
     }
 }
 
-function refreshFileTree() {
+async function refreshFileTree() {
     const lines = [];
 
-    const walk = (path, indent) => {
-        const names = nushell.listDirectory(path) ?? [];
+    const walk = async (path, indent) => {
+        const names = (await nushell.listDirectory(path)) ?? [];
         for (const name of names.sort()) {
             const child = `${path}/${name}`;
-            const isDirectory = nushell.listDirectory(child) !== null;
+            const isDirectory = (await nushell.listDirectory(child)) !== null;
             lines.push(`${indent}${name}${isDirectory ? "/" : ""}`);
             if (isDirectory) {
-                walk(child, `${indent}    `);
+                await walk(child, `${indent}    `);
             }
         }
     };
 
-    walk(nushell.home, "");
+    await walk(nushell.home, "");
     fileTree.textContent = lines.join("\n") || "(empty)";
 }
 
@@ -221,9 +236,9 @@ function refreshFileTree() {
 /// saved by one example is there for the next one, and quietly undoing that between
 /// runs would make the examples lie about what they do. But a person who has deleted
 /// `servers.csv` should not have to reload the page.
-async function reset(module) {
-    nushell = await createNushell({ wasm: module, files: SEED_FILES, color: true });
-    refreshFileTree();
+async function reset() {
+    await nushell.reset(SEED_FILES);
+    await refreshFileTree();
 }
 
 async function main() {
@@ -256,7 +271,7 @@ async function main() {
     const module = await WebAssembly.compileStreaming(
         fetch(new URL("../dist/nushell.wasm", import.meta.url)),
     );
-    nushell = await createNushell({
+    nushell = await createNushellWorker({
         wasm: module,
         files: SEED_FILES,
         // The page can render escapes, so it asks for what a terminal would get.
@@ -266,10 +281,10 @@ async function main() {
     // The first snippet is the expensive one: the engine parses the whole Nushell
     // standard library before it can run anything, and then caches it. Timing after
     // these two says what the first Run button will actually feel like.
-    const commands = nushell.runCode("scope commands | length").output.trim();
-    const filesystem = nushell
-        .runCode("scope commands | where category == filesystem | length")
-        .output.trim();
+    const commands = (await nushell.runCode("scope commands | length")).output.trim();
+    const filesystem = (
+        await nushell.runCode("scope commands | where category == filesystem | length")
+    ).output.trim();
     const seconds = ((performance.now() - started) / 1000).toFixed(1);
 
     status.textContent =
@@ -284,11 +299,11 @@ async function main() {
     resetButton.disabled = false;
     resetButton.addEventListener("click", async () => {
         resetButton.disabled = true;
-        await reset(module);
+        await reset();
         resetButton.disabled = false;
     });
 
-    refreshFileTree();
+    await refreshFileTree();
 }
 
 main().catch((failure) => {

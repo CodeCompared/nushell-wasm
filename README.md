@@ -57,6 +57,20 @@ call is deliberately out of scope for a later one, so a snippet that is silently
 incomplete cannot appear to work here while failing under `nu -c`. The filesystem is
 shared, so one snippet can `save` what the next one `open`s.
 
+Evaluating a snippet is one uninterruptible call into WebAssembly, so on the calling
+thread a slow one freezes the page. `createNushellWorker` takes the same arguments and
+runs the engine in a Web Worker instead; every method returns a promise, and the
+answers are identical. That is what the demo page uses.
+
+```js
+import { createNushellWorker } from "./runtime/nushell.js";
+
+const nushell = await createNushellWorker({ wasm, files });
+await nushell.runCode("ls | length");
+await nushell.reset();      // back to the seed files, without recompiling
+await nushell.terminate();
+```
+
 How it works
 ------------
 

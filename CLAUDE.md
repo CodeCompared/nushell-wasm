@@ -85,10 +85,18 @@ walk happens on the calling thread. Output order is unaffected: without `--threa
 
 wasm-bindgen is gone. A WASI module is instantiated by the WASI host, so the boundary is
 now `src/boundary.rs` — `nushell_allocate`, `nushell_run`, `nushell_release`, and a
-length-prefixed buffer. `runtime/nushell.js` is the host: it mounts an in-memory
+length-prefixed buffer. `runtime/engine.js` is the host: it mounts an in-memory
 filesystem over `@bjorn3/browser_wasi_shim` (vendored into `runtime/vendor/`), passes
 `$env` in — including `PWD`, which used to not exist at all — and keeps modification
 times, which the shim otherwise reports as the Unix epoch for every file.
+
+**Two hosts run that engine**, both exported from `runtime/nushell.js`.
+`createNushell` runs it on the calling thread and `runCode` returns its answer;
+`createNushellWorker` runs it in a Web Worker and every method returns a promise.
+The demo page uses the worker, so a slow snippet no longer freezes the tab — and
+because `Atomics.wait` and synchronous `XMLHttpRequest` are both forbidden on a
+browser's main thread, the worker is the only place `par-each` or `http get` could
+ever work. `tests/worker.test.js` holds the two hosts to identical output.
 
 ---
 
@@ -99,9 +107,9 @@ Layout
 src/            the crate: boundary.rs, print_command.rs, run_external_command.rs
 patches/        the nu-command feature split (read its header first)
 scripts/        build.sh, vendor-nu-command.sh, vendor-wasi-shim.sh, serve.mjs
-runtime/        nushell.js — the WASI host — and the vendored shim
+runtime/        engine.js (the WASI host), worker.js, nushell.js (the entry), vendored shim
 demo/           the standalone page
-tests/          support.js plus four test files
+tests/          support.js plus five test files
 vendor/, dist/  generated, gitignored
 ```
 
@@ -172,7 +180,7 @@ What Works — Do Not Regress It
 - Closures, custom commands with typed signatures and flags, modules, `match`, `try`/`catch`.
 - Every `from`/`to` format converter.
 - **`$env`** — now populated from the host's environment, exactly as the real `nu` takes
-  it from its process. `runtime/nushell.js` decides what is in there.
+  it from its process. `runtime/engine.js` decides what is in there.
 - `nu-std` is included deliberately, so `use std/assert` works.
 - **SQLite** — `open data.db`, `query db`, `into sqlite`, `schema`, and the `stor`
   family. SQLite's own C is compiled to wasm beside the Rust; see
@@ -198,7 +206,7 @@ How CodeCompared Consumes This
 CodeCompared's `components/NushellRunner.astro` loads a wasm-bindgen module and calls
 `init()` then `runCode()`. This build has no wasm-bindgen glue. To adopt it:
 
-1. Vendor `dist/nushell.wasm`, `runtime/nushell.js` and `runtime/vendor/` into
+1. Vendor `dist/nushell.wasm`, all of `runtime/` and `runtime/vendor/` into
    `public/nushell/` — a fetch/vendor step like `scripts/fetch-zsh-runtime.mjs`,
    recording upstream size and sha256 so drift is visible in the diff.
 2. Replace the loader with `createNushell({ wasm, files })`; `runCode` returns the same
