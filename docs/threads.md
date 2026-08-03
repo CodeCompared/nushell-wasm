@@ -45,7 +45,7 @@ headers, so the demo would need the `coi-serviceworker` trick — a service work
 re-serves every response with those headers added. It works, and it is a hack, and it
 means the page does not work on the first load before the worker installs.
 
-### 2. The engine would have to move into a worker
+### 2. The engine would have to move into a worker — **done, 2026-08-02**
 
 The main thread is not allowed to call `Atomics.wait`. Rayon joins block. So the engine
 cannot live on the main thread, which makes `runCode` asynchronous — a change to the
@@ -53,6 +53,12 @@ public JavaScript API, and therefore to how CodeCompared calls it.
 
 That is not a bad change on its own; a 13 MB module doing work on the main thread is
 already why a slow snippet freezes the tab. But it is a change.
+
+It has since been made, for its own sake and because
+[the `http get` route](http-over-fetch.md) needs the same thing.
+`createNushellWorker` in `runtime/nushell.js` runs the engine in a worker with every
+method returning a promise, and the demo page uses it. So this obstacle is no longer
+in the way of either feature.
 
 ### 3. The filesystem is not in the shared memory — and this is the real one
 
@@ -98,8 +104,8 @@ and shows its output has little use for a background job, and the browser is not
 to make a four-element `par-each` faster than `each` regardless — the demo value is
 "it works", not "it is quicker".
 
-Against that: cross-origin isolation, an async public API, and a synchronous syscall
-proxy between workers. Worth it only if wasm threads are wanted for their own sake, or
+Against that: cross-origin isolation and a synchronous syscall proxy between workers
+— the async public API is no longer on the list, having been done. Worth it only if wasm threads are wanted for their own sake, or
 if some later feature needs blocking I/O off the main thread anyway — which, notably,
 [the `http get` route](http-over-fetch.md) also does, and which would share most of
 this machinery. If both are ever wanted, do them together.
