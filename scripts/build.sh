@@ -29,6 +29,80 @@ if [ ! -d vendor/nu-command ]; then
     ./scripts/vendor-nu-command.sh
 fi
 
+# SQLite is C. `open data.db | query db "select …"` exists in the browser only
+# because that C is compiled to WebAssembly alongside the Rust, and that needs two
+# things Rust does not provide: a clang that can emit wasm, and a WASI sysroot
+# holding the C headers and libc.a. Apple's /usr/bin/clang has neither — it cannot
+# name wasm32 as a target at all — so both are located here and handed to the `cc`
+# crate through the variables it reads for this target.
+#
+# Override either one by exporting WASM_CC or WASI_SYSROOT.
+first_existing() {
+    for candidate in "$@"; do
+        if [ -e "$candidate" ]; then
+            echo "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+if [ -z "${WASI_SYSROOT:-}" ]; then
+    WASI_SYSROOT=$(first_existing \
+        /opt/homebrew/opt/wasi-libc/share/wasi-sysroot \
+        /usr/local/opt/wasi-libc/share/wasi-sysroot \
+        /opt/wasi-sdk/share/wasi-sysroot \
+        /opt/wasi-sysroot \
+        /usr/share/wasi-sysroot || true)
+fi
+
+if [ -z "${WASM_CC:-}" ]; then
+    WASM_CC=$(first_existing \
+        /opt/homebrew/opt/llvm/bin/clang \
+        /usr/local/opt/llvm/bin/clang || true)
+    if [ -z "$WASM_CC" ]; then
+        WASM_CC=$(command -v clang || true)
+    fi
+fi
+
+# A one-line C file proves the pair works together, and says so now rather than
+# eighty crates into a build.
+probe=$(mktemp -d)
+trap 'rm -rf "$probe"' EXIT
+printf '#include <stdio.h>\nint probe(void) { return 0; }\n' > "$probe/probe.c"
+
+if [ -z "$WASM_CC" ] || [ -z "$WASI_SYSROOT" ] || \
+    ! "$WASM_CC" --target=wasm32-wasip1 --sysroot="$WASI_SYSROOT" \
+        -c "$probe/probe.c" -o "$probe/probe.o" 2> "$probe/error"; then
+    echo "cannot compile C for wasm32-wasip1, which SQLite needs." >&2
+    echo >&2
+    echo "  compiler: ${WASM_CC:-not found}" >&2
+    echo "  sysroot:  ${WASI_SYSROOT:-not found}" >&2
+    if [ -s "$probe/error" ]; then
+        sed 's/^/  /' "$probe/error" >&2
+    fi
+    echo >&2
+    echo "  macOS:  brew install llvm wasi-libc" >&2
+    echo "  Debian: apt-get install clang, plus a sysroot from" >&2
+    echo "          https://github.com/WebAssembly/wasi-sdk/releases" >&2
+    echo >&2
+    echo "Then re-run, or set WASM_CC and WASI_SYSROOT yourself." >&2
+    exit 1
+fi
+
+# The `cc` crate spells the target with underscores. GNU ar cannot index wasm
+# objects, so llvm-ar — which ships beside the clang that just passed the probe — is
+# named explicitly.
+wasm_ar=$(first_existing "$(dirname "$WASM_CC")/llvm-ar" || true)
+if [ -z "$wasm_ar" ]; then
+    wasm_ar=$(command -v llvm-ar || echo llvm-ar)
+fi
+
+CC_wasm32_wasip1="$WASM_CC"
+AR_wasm32_wasip1="$wasm_ar"
+CFLAGS_wasm32_wasip1="--sysroot=$WASI_SYSROOT"
+export CC_wasm32_wasip1 AR_wasm32_wasip1 CFLAGS_wasm32_wasip1
+
 cargo build --release
 
 mkdir -p dist

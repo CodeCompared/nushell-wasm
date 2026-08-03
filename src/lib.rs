@@ -39,6 +39,22 @@ static TABLE_BLOCK: Mutex<Option<std::sync::Arc<Block>>> = Mutex::new(None);
 /// The pristine engine every run is cloned from. Built once (see `build_base_state`).
 static BASE_STATE: Mutex<Option<EngineState>> = Mutex::new(None);
 
+/// One open connection to the scratch database `stor` uses, held for as long as the
+/// module is loaded and never touched again.
+///
+/// `stor create`, `stor insert` and `stor open` each open
+/// `file:memdb1?mode=memory&cache=shared`, do their work, and close it again. SQLite
+/// keeps a named in-memory database alive only while at least one connection to it
+/// is open — the moment the last one closes, the tables are gone. Under a terminal
+/// `nu` that never happens, because the process is long-lived and something is always
+/// holding the database open; a fresh WebAssembly instance has no such connection, so
+/// `stor create t` followed by `stor insert t` reported "no such table: t".
+///
+/// So this opens one and keeps it. It runs no queries and owns no data: it exists to
+/// be the connection that never closes, which is the only thing the terminal has that
+/// this did not.
+static SCRATCH_DATABASE: Mutex<Option<rusqlite::Connection>> = Mutex::new(None);
+
 /// Whether output carries ANSI escapes, as it does in a terminal.
 ///
 /// Off by default, because the reference this build is measured against is
@@ -239,6 +255,23 @@ impl Engine {
         // `export const null_device = if $nu.os-info.name == "windows" { … }`) fails
         // with a parse-time "Not a constant" error. The SUBMODULE form — `use
         // std/assert`, `use std/iter` — works fine and is what the page uses.
+
+        // Keep `stor`'s scratch database alive — see SCRATCH_DATABASE. The flags are
+        // the ones nu-command opens it with, so this joins the same shared cache
+        // rather than creating a second, private one.
+        match rusqlite::Connection::open_with_flags(
+            "file:memdb1?mode=memory&cache=shared",
+            rusqlite::OpenFlags::default(),
+        ) {
+            Ok(connection) => {
+                *SCRATCH_DATABASE.lock().expect("scratch database poisoned") = Some(connection);
+            }
+            Err(error) => {
+                // Not fatal: everything except `stor` still works, and `stor` will
+                // report its own failure.
+                push_output(&format!("failed to open the `stor` scratch database: {error}\n"));
+            }
+        }
 
         // The standard library, so `use std assert` and `use std/iter` resolve here
         // exactly as they do under the local `nu` the test suite runs.

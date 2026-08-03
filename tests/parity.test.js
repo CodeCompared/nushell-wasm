@@ -89,6 +89,25 @@ const SNIPPETS = {
         "{a: {b: 1}} | flatten",
         "[[name]; [ada]] | enumerate",
     ],
+    // SQLite's own C, compiled for wasm alongside the Rust. The database files live
+    // on the same virtual filesystem as everything else, so these compare byte for
+    // byte against a real sqlite3 on disk under the local `nu`.
+    sqlite: [
+        "open servers.csv | into sqlite s.db --table-name servers; open s.db | query db 'select name from servers order by name'",
+        "open servers.csv | into sqlite s.db --table-name servers; open s.db | query db 'select count(*) as n from servers'",
+        "open servers.csv | into sqlite s.db --table-name servers; open s.db | query db 'select region, sum(cpu) as cpus from servers group by region order by region'",
+        "open servers.csv | into sqlite s.db --table-name servers; open s.db | query db 'select name from servers where region = :region' --params {region: eu-west}",
+        "open servers.csv | into sqlite s.db --table-name servers; open s.db | schema | get tables.servers.columns | select name type",
+        "open servers.csv | into sqlite s.db --table-name servers; ls | where name == s.db | get size",
+        "[[a b]; [1 2]] | into sqlite s.db; open s.db | query db 'select a + b as total from main'",
+        // The in-memory store. Every one of these failed with "no such table" until
+        // one connection to it was held open for the module's lifetime.
+        "stor create --table-name t --columns {a: int}; stor open | query db 'select name from sqlite_master'",
+        "stor create --table-name t --columns {a: int}; stor insert --table-name t --data-record {a: 1}; stor open | query db 'select a from t'",
+        "stor create --table-name t --columns {a: int}; stor insert --table-name t --data-record {a: 1}; stor insert --table-name t --data-record {a: 2}; stor open | query db 'select sum(a) as total from t'",
+        "stor create --table-name t --columns {a: int}; stor reset; stor open | query db 'select count(*) as n from sqlite_master'",
+        "stor create --table-name t --columns {name: str, age: int}; stor insert --table-name t --data-record {name: ada, age: 36}; stor open | query db 'select * from t'",
+    ],
     filesystem: [
         "ls | get name | sort",
         "ls | where type == file | select name size",

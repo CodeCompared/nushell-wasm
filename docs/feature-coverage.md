@@ -28,6 +28,7 @@ The headline draws
 | The standard library (`use std/assert`, `std/iter`)                | **works, demoed**     | "The language"                 |
 | Overlays — an environment activated in place, no subshell          | **works, demoed**     | "The shell, inspecting itself" |
 | The shell queries itself: `scope`, `help commands`, `view source`  | **works, demoed**     | "The shell, inspecting itself" |
+| SQL over a real database file, in the same pipeline                | **works, demoed**     | "SQLite"                       |
 | Cross-platform: the same commands everywhere                       | **works**, implicitly | the page *is* the proof        |
 
 Works, but not demoed
@@ -47,21 +48,21 @@ Each of these is registered and behaves; adding an example is the only work.
 Blocked, and by what
 --------------------
 
-| Feature                                         | Blocker                                                                   | Could it be unblocked?                                                                                                                                  |
-| ----------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| External commands (`^grep`, `complete`, `exec`) | No processes in a browser.                                                | No. Fundamental.                                                                                                                                        |
-| Plugins (`polars`, `nu_plugin_formats`, …)      | Plugins *are* subprocesses.                                               | No, not without a wholly different plugin transport.                                                                                                    |
-| `http get` / `post`                             | No sockets.                                                               | **Yes, partly** — see [http-over-fetch.md](http-over-fetch.md). Bounded by CORS forever.                                                                |
-| `par-each`                                      | No threads; rayon cannot build a pool.                                    | Only with real wasm threads — see [threads.md](threads.md). `each` does the same work in order.                                                         |
-| `job spawn`                                     | Registered but needs threads, so it fails at runtime.                     | Same as `par-each` — see [threads.md](threads.md). It fails clearly ("Failed to spawn thread for job / Unsupported"), so leaving it registered is fine. |
-| `explore` (the TUI data browser)                | crossterm, and a terminal to draw in.                                     | Not as-is. A browser equivalent would be a *reimplementation*, which is exactly what this project avoids.                                               |
-| `input`, `input list`, `term size`, `clear`     | Same — a terminal.                                                        | A host-provided prompt could back `input`; the rest are meaningless here.                                                                               |
-| `watch`                                         | notify-debouncer-full does not build for wasm.                            | Possible against the virtual filesystem, but it would need a fresh implementation.                                                                      |
-| `sys`, `ps`, `which`, `whoami`, `uname`         | There is no system to report on.                                          | No, and the honest answer is that there is nothing to report.                                                                                           |
-| SQLite (`stor`, `open x.db`, `query db`)        | The `sqlite` feature is off; rusqlite needs SQLite's C compiled for wasm. | **Plausible** — clang can target wasip1, and `rusqlite`'s bundled feature is a `cc` build. Untested. This would be a genuinely interesting addition.    |
-| `sleep`                                         | In the `os` bundle, not the filesystem split.                             | Probably trivial — `std::thread::sleep` on wasip1. Not obviously worth it.                                                                              |
-| `$nu`                                           | `create_nu_constant` calls `std::process::id()`, which traps.             | Not without upstream changes. Consequence: bare `use std` fails; `use std/assert` works.                                                                |
-| History, completions, keybindings               | reedline, and a REPL.                                                     | No. The page is not a REPL.                                                                                                                             |
+| Feature                                         | Blocker                                                       | Could it be unblocked?                                                                                                                                  |
+| ----------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| External commands (`^grep`, `complete`, `exec`) | No processes in a browser.                                    | No. Fundamental.                                                                                                                                        |
+| Plugins (`polars`, `nu_plugin_formats`, …)      | Plugins *are* subprocesses.                                   | No, not without a wholly different plugin transport.                                                                                                    |
+| `http get` / `post`                             | No sockets.                                                   | **Yes, partly** — see [http-over-fetch.md](http-over-fetch.md). Bounded by CORS forever.                                                                |
+| `par-each`                                      | No threads; rayon cannot build a pool.                        | Only with real wasm threads — see [threads.md](threads.md). `each` does the same work in order.                                                         |
+| `job spawn`                                     | Registered but needs threads, so it fails at runtime.         | Same as `par-each` — see [threads.md](threads.md). It fails clearly ("Failed to spawn thread for job / Unsupported"), so leaving it registered is fine. |
+| `explore` (the TUI data browser)                | crossterm, and a terminal to draw in.                         | Not as-is. A browser equivalent would be a *reimplementation*, which is exactly what this project avoids.                                               |
+| `input`, `input list`, `term size`, `clear`     | Same — a terminal.                                            | A host-provided prompt could back `input`; the rest are meaningless here.                                                                               |
+| `watch`                                         | notify-debouncer-full does not build for wasm.                | Possible against the virtual filesystem, but it would need a fresh implementation.                                                                      |
+| `sys`, `ps`, `which`, `whoami`, `uname`         | There is no system to report on.                              | No, and the honest answer is that there is nothing to report.                                                                                           |
+| ~~SQLite~~                                      | ~~The `sqlite` feature is off.~~                              | **Done, 2026-08-02.** It was not blocked at all — see below.                                                                                            |
+| `sleep`                                         | In the `os` bundle, not the filesystem split.                 | Probably trivial — `std::thread::sleep` on wasip1. Not obviously worth it.                                                                              |
+| `$nu`                                           | `create_nu_constant` calls `std::process::id()`, which traps. | Not without upstream changes. Consequence: bare `use std` fails; `use std/assert` works.                                                                |
+| History, completions, keybindings               | reedline, and a REPL.                                         | No. The page is not a REPL.                                                                                                                             |
 
 Things worth doing next, in order
 ---------------------------------
@@ -82,6 +83,52 @@ Things worth doing next, in order
    "Command `strlength` not found. Did you mean `length`?", which is far more useful
    and is the common case. A did-you-mean against the registered commands would fix
    the common case without pretending externals exist.
-4. **SQLite**, if the C build cooperates. `open data.db | query db "select …"` would
-   be a striking demo, and it is the one blocked item that might not be blocked.
+4. ~~**SQLite**, if the C build cooperates.~~ **Done, 2026-08-02.** See below.
 5. **`http get`**, if the demos are worth the cost. See the other document.
+
+SQLite, and what it actually took
+---------------------------------
+
+*Written 2026-08-02, after doing it.*
+
+`open data.db | query db "select …"`, `into sqlite`, `schema` and `stor` all work in
+the browser now. The database file lives on the same virtual filesystem as everything
+else, and `ls` reports its size to the byte, matching a real `sqlite3` file on disk.
+
+Three things had to be true, and the surprise is how little resistance the first two
+put up.
+
+**1. SQLite's C compiles for wasm unchanged.** `rusqlite`'s `bundled` feature is a
+`cc` build of the amalgamation, and it cross-compiles to `wasm32-wasip1` with no
+patches and no flags of our own — `libsqlite3-sys` already has a wasm branch in its
+build script that turns off threading and asks for the emulated `mman`, `getpid`,
+`signal` and process-clock shims wasi-libc provides. What it needs is a C compiler
+that can emit WebAssembly and a WASI sysroot to compile against, neither of which
+Apple's `/usr/bin/clang` has. On macOS that is `brew install llvm wasi-libc`;
+`scripts/build.sh` finds them, proves the pair works with a one-line probe compile,
+and prints what to install when it cannot. **This is the one real cost:** the build
+now needs a C toolchain it did not need before, on developer machines and in CI.
+
+**2. `nu-command`'s `sqlite` feature is independent of `os`.** Unlike the filesystem
+commands, it needed no patch at all — `sqlite = ["rusqlite"]` and nothing else.
+
+**3. `stor` needed one connection held open.** This is the interesting one.
+`stor create`, `stor insert` and `stor open` each open
+`file:memdb1?mode=memory&cache=shared`, do their work, and close it. SQLite keeps a
+named in-memory database alive only while at least one connection to it is open, so
+in a fresh WebAssembly instance `stor create t` followed by `stor insert t` reported
+**"no such table: t"** — every command was talking to its own empty database.
+
+It is worth being precise about why the terminal does not have this problem, because
+the obvious guesses are all wrong. It is not the threading flag: the same three-step
+sequence fails on macOS with `SQLITE_THREADSAFE` at 1 *or* 0. It is not the SQLite
+version, the URI, or the open flags — a Rust program using exactly `nu-command`'s
+call fails natively too. What a long-running `nu` has and a fresh module does not is
+simply *a connection that never closes*, and one is enough: add a single held-open
+connection to that same URI and the sequence starts working, natively and on wasm
+alike.
+
+So `src/lib.rs` opens one at startup and keeps it in `SCRATCH_DATABASE` for the
+lifetime of the module. It runs no queries and owns no data. It is not a
+reimplementation of `stor` and not a shim in front of it — it supplies the one
+condition the terminal supplies by existing.

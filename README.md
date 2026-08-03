@@ -29,8 +29,13 @@ npm run demo      # http://localhost:8787/demo/
 ```
 
 The build needs [rustup](https://rustup.rs) (Homebrew's `rust` ships no wasm
-targets) and, optionally, [binaryen](https://github.com/WebAssembly/binaryen) for
-`wasm-opt`, which takes the module from 21 MB to 13 MB — 4.5 MB gzipped.
+targets), and a C compiler that can emit WebAssembly plus a WASI sysroot, because
+SQLite is C and is compiled to WebAssembly alongside the Rust. On macOS that is
+`brew install llvm wasi-libc`; elsewhere, clang and a sysroot from the
+[wasi-sdk releases](https://github.com/WebAssembly/wasi-sdk/releases). The build
+script finds them, or says exactly what is missing. Optionally
+[binaryen](https://github.com/WebAssembly/binaryen) supplies `wasm-opt`, which takes
+the module from 21 MB to 14 MB — 5 MB gzipped.
 
 ```js
 import { createNushell } from "./runtime/nushell.js";
@@ -87,7 +92,7 @@ Verifying
 ---------
 
 The browser build and the local `nu` are pinned to the same 0.114.1 on purpose, and
-the test suite exploits that: 67 of the 86 tests run a snippet in both and compare
+the test suite exploits that: 149 of the 184 tests run a snippet in both and compare
 byte for byte, filesystem and all. Every example on the demo page is one of them.
 
 ```sh

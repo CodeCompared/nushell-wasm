@@ -76,6 +76,27 @@ export const GROUPS = [
         ],
     },
     {
+        title: "SQLite",
+        blurb:
+            "A real SQLite — its own C, compiled to WebAssembly next to the Rust — " +
+            "reading and writing database files on the same virtual filesystem as " +
+            "everything above. Each example rebuilds what it needs, so any of them can " +
+            "be run on its own, in any order, twice.",
+        examples: [
+            { label: "A table becomes a database file", source: `rm --force servers.db\nopen servers.csv | into sqlite servers.db --table-name servers\n\nls | where name == servers.db | select name size` },
+            { label: "Ask it in SQL", source: `rm --force servers.db\nopen servers.csv | into sqlite servers.db --table-name servers\n\nopen servers.db\n| query db "select name, cpu from servers where cpu > 3 order by cpu desc"` },
+            { label: "Aggregate", source: `rm --force metrics.db\n[[page, seconds]; [/index, 12] [/docs, 47] [/index, 30]]\n| into sqlite metrics.db --table-name visits\n\nopen metrics.db\n| query db "select page, count(*) as visits, sum(seconds) as total from visits group by page order by total desc"` },
+            // Parameters rather than string interpolation — the same reason as anywhere
+            // else, and `query db` takes them as an ordinary record.
+            { label: "Parameters, not string building", source: `rm --force servers.db\nopen servers.csv | into sqlite servers.db --table-name servers\n\nopen servers.db\n| query db "select name, cpu from servers where region = :region" --params {region: eu-west}` },
+            { label: "The schema is data too", source: `rm --force servers.db\nopen servers.csv | into sqlite servers.db --table-name servers\n\nopen servers.db | schema | get tables.servers.columns | select name type` },
+            // `stor` keeps its tables in memory rather than in a file. It needs one
+            // connection held open for the module's lifetime — see SCRATCH_DATABASE in
+            // src/lib.rs — without which every command saw an empty database.
+            { label: "A scratch table, with no file at all", source: `stor reset\nstor create --table-name visits --columns {page: str, seconds: int}\nstor insert --table-name visits --data-record {page: /index, seconds: 12}\nstor insert --table-name visits --data-record {page: /docs, seconds: 47}\n\nstor open | query db "select page, seconds from visits order by seconds desc"` },
+        ],
+    },
+    {
         title: "The language",
         blurb: "Closures, typed signatures, modules, pattern matching, error handling.",
         examples: [

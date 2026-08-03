@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 nu-cmd-lang = { version = "0.114.1", default-features = false }
 nu-cmd-extra = { version = "0.114.1", default-features = false }
-nu-command = { version = "0.114.1", default-features = false, features = ["js", "rand", "filesystem"] }
+nu-command = { version = "0.114.1", default-features = false, features = ["js", "rand", "filesystem", "sqlite"] }
 nu-engine = { version = "0.114.1", default-features = false }
 nu-parser = { version = "0.114.1", default-features = false }
 nu-protocol = { version = "0.114.1", default-features = false }
@@ -25,6 +25,12 @@ nu-utils = { version = "0.114.1", default-features = false }
 nu-std = { version = "0.114.1", default-features = false }
 
 uuid = "1"
+
+# Only so that one connection to `stor`'s in-memory database can be held open for the
+# lifetime of the module — see SCRATCH_DATABASE in src/lib.rs. The version and the
+# `bundled` feature match what nu-command asks for, so this shares that build rather
+# than adding a second copy of SQLite.
+rusqlite = { version = "0.40.1", features = ["bundled"] }
 
 # `nu-command`'s filesystem commands are locked behind its `os` feature, which also
 # drags in a terminal (crossterm, reedline), subprocesses (os_pipe) and a filesystem

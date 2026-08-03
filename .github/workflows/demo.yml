@@ -21,6 +21,10 @@ concurrency:
   group: pages
   cancel-in-progress: false
 
+env:
+  # The tag is derived from this: 33.0+m comes from the wasi-sdk-33 release.
+  WASI_SYSROOT_VERSION: 33.0+m
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -34,8 +38,27 @@ jobs:
       - name: Install the wasm target
         run: rustup target add wasm32-wasip1
 
-      - name: Install binaryen
-        run: sudo apt-get update && sudo apt-get install --yes binaryen
+      # binaryen for wasm-opt; clang and llvm-ar to build SQLite's C for wasm.
+      - name: Install binaryen and a C toolchain
+        run: sudo apt-get update && sudo apt-get install --yes binaryen clang llvm
+
+      # SQLite is C, and `open data.db | query db` only exists because that C is
+      # compiled to WebAssembly too. The runner's clang can emit wasm; what it has no
+      # copy of is the WASI libc and headers to compile against. Ubuntu's own
+      # wasi-libc package lays them out as /usr/include/wasm32-wasi rather than as a
+      # sysroot, which clang will not find under --target=wasm32-wasip1, so this
+      # takes the sysroot upstream publishes — pinned, and cached because it is 124 MB.
+      - uses: actions/cache@v4
+        id: wasi-sysroot
+        with:
+          path: /opt/wasi-sysroot
+          key: wasi-sysroot-${{ env.WASI_SYSROOT_VERSION }}
+      - name: Install the WASI sysroot
+        if: steps.wasi-sysroot.outputs.cache-hit != 'true'
+        run: |
+          curl --location --silent --fail \
+            "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SYSROOT_VERSION%%.*}/wasi-sysroot-${WASI_SYSROOT_VERSION}.tar.gz" \
+            | sudo tar --extract --gzip --directory /opt --strip-components 1 --one-top-level=wasi-sysroot
 
       # Keyed on the patch and the lockfile: the vendored nu-command is generated
       # from exactly those two things.

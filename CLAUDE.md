@@ -123,6 +123,16 @@ up Homebrew's `rustc` and fails with `can't find crate for 'core'` — which loo
 missing target rather than the PATH problem it is. `scripts/build.sh` puts `~/.cargo/bin`
 first for you.
 
+🚨 **A C compiler that can emit wasm is now required** — `brew install llvm wasi-libc`.
+SQLite is C, and it is compiled to WebAssembly beside the Rust. Apple's `/usr/bin/clang`
+cannot name `wasm32` as a target at all, and the WASI headers live nowhere on a stock
+Mac. `scripts/build.sh` looks in the usual places (override with `WASM_CC` and
+`WASI_SYSROOT`), proves the pair works with a one-line probe compile, and prints what to
+install rather than failing eighty crates deep. CI takes the sysroot from the pinned
+[wasi-sdk release](https://github.com/WebAssembly/wasi-sdk/releases); Ubuntu's own
+`wasi-libc` package will not do, because it installs `/usr/include/wasm32-wasi` instead
+of a sysroot and clang will not find that under `--target=wasm32-wasip1`.
+
 🚨 **Disk was at 98% (25 GiB free) on 2026-07-31.** `target/` reaches about 2.2 GB. Check
 `df -h` before a cold build.
 
@@ -135,9 +145,9 @@ Verifying — Diff Against Local nu
 ---------------------------------
 
 The browser build and the local `nu` are pinned to the **same** 0.114.1 deliberately:
-that is what makes a local run predictive. The suite exploits it — **67 of 86 tests run a
-snippet in both engines and compare byte for byte**, filesystem included, seeded from the
-same files. `tests/demo.test.js` does it for every example on the demo page, so the page
+that is what makes a local run predictive. The suite exploits it — **149 of 184 tests run a
+snippet in both engines and compare byte for byte**, filesystem and SQLite included, seeded
+from the same files. `tests/demo.test.js` does it for every example on the demo page, so the page
 cannot drift into showing something a terminal would not print.
 
 - **Never verify by clicking Run and eyeballing.** Add the snippet to `tests/parity.test.js`.
@@ -146,12 +156,10 @@ cannot drift into showing something a terminal would not print.
 - Watch for deprecations: `str upcase`/`str downcase` were deprecated in 0.114 and warn on
   every run; use `str uppercase`/`str lowercase`.
 
-Two divergences are known and deliberate, both recorded in the tests:
+One divergence is known and deliberate, and it is recorded in the tests:
 
 - **Directory sizes.** `ls` reports a directory as `0 B`; an in-memory filesystem has no
   blocks to count, and no number would match every host anyway (APFS 128, ext4 4096).
-- **Error rendering.** Errors cross the boundary as the Rust `Debug` form, not nu's
-  miette rendering. The content matches; the presentation does not.
 
 ---
 
@@ -166,6 +174,11 @@ What Works — Do Not Regress It
 - **`$env`** — now populated from the host's environment, exactly as the real `nu` takes
   it from its process. `runtime/nushell.js` decides what is in there.
 - `nu-std` is included deliberately, so `use std/assert` works.
+- **SQLite** — `open data.db`, `query db`, `into sqlite`, `schema`, and the `stor`
+  family. SQLite's own C is compiled to wasm beside the Rust; see
+  [docs/feature-coverage.md](docs/feature-coverage.md) for the three things that had to
+  be true, including the held-open connection `stor` needs and why the terminal never
+  needs one.
 - **Line-ending fidelity.** Real nu copies a byte stream through untouched but appends a
   newline to any other value — so `{a: 1} | to yaml` ends with two newlines and a table
   with one. `render_pipeline` returns a `Rendering` carrying that distinction. Guessing
