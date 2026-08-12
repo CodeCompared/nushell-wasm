@@ -90,11 +90,22 @@ anything that normalizes line endings rewrites every line and turns a 650-line p
 a 5,700-line one that then fails to apply. `.gitattributes` marks `patches/*.patch` as
 `-text` for the same reason.
 
-The one substantive change in the patch is **`ls`**, which builds a rayon pool and hands
-its directory walk to `rayon::spawn` while the calling thread blocks on a channel. With
-no threads the pool cannot be built and the spawned work would never run, so on wasm the
-walk happens on the calling thread. Output order is unaffected: without `--threads`,
-`read_dir` already sorts.
+🚨 **Nushell keeps hiding a thread behind the interesting problem, and the error it
+gives names the wrong thing.** Twice now, a feature has been retargeted, its
+dependencies cleared, and then failed at runtime for this:
+
+- **`ls`** builds a rayon pool and hands its directory walk to `rayon::spawn` while the
+  calling thread blocks on a channel. With no threads the pool cannot be built and the
+  spawned work would never run, so on wasm the walk happens on the calling thread.
+  Output order is unaffected: without `--threads`, `read_dir` already sorts.
+- **Every `http` command** makes its request on a spawned thread and polls a channel, so
+  that ctrl-c can interrupt a socket read. On wasm they all failed with **"Could not
+  spawn HTTP requester"**, which sounds like a resource limit. Same fix: the request is
+  made on the calling thread. Nothing is lost, because a browser tab has no ctrl-c and
+  the host's exchange is one uninterruptible call anyway.
+
+So before adding the next feature, **grep its own source for `thread::` and
+`std::process::`** rather than assuming the obvious blocker is the only one.
 
 ### The JS boundary changed
 
@@ -105,13 +116,25 @@ filesystem over `@bjorn3/browser_wasi_shim` (vendored into `runtime/vendor/`), p
 `$env` in — including `PWD`, which used to not exist at all — and keeps modification
 times, which the shim otherwise reports as the Unix epoch for every file.
 
+🚨 **The module is no longer a pure WASI reactor.** It also imports a **`nushell`**
+namespace holding `http_round_trip` and `http_take_answer`, which is how the HTTP
+transport reaches the host. **Every host that instantiates the module has to supply
+both** — the browser, the Node test harness, and eventually CodeCompared.
+`runtime/engine.js` builds them from `runtime/http.js`.
+
 **Two hosts run that engine**, both exported from `runtime/nushell.js`.
 `createNushell` runs it on the calling thread and `runCode` returns its answer;
 `createNushellWorker` runs it in a Web Worker and every method returns a promise.
 The demo page uses the worker, so a slow snippet no longer freezes the tab — and
 because `Atomics.wait` and synchronous `XMLHttpRequest` are both forbidden on a
 browser's main thread, the worker is the only place `par-each` or `http get` could
-ever work. `tests/worker.test.js` holds the two hosts to identical output.
+ever work in a browser. `tests/worker.test.js` holds the two hosts to identical
+output.
+
+🚨 **Under Node both hosts do HTTP**, because Node permits `Atomics.wait` on its main
+thread. So the Node suite never exercises the browser's synchronous-XHR path — only
+loading the demo page in a real browser does. Do not read a green `npm test` as
+proof that `http get` works in a tab.
 
 ---
 
@@ -120,11 +143,12 @@ Layout
 
 ```
 src/            the crate: boundary.rs, print_command.rs, run_external_command.rs
-patches/        the nu-command feature split (read its header first)
+patches/        the nu-command changes, three of them (read its header first)
 scripts/        build.sh, vendor-nu-command.sh, vendor-wasi-shim.sh, serve.mjs
-runtime/        engine.js (the WASI host), worker.js, nushell.js (the entry), vendored shim
+runtime/        engine.js (the WASI host), http.js + fetch-worker.js (the HTTP host),
+                worker.js, nushell.js (the entry), vendored shim
 demo/           the standalone page
-tests/          support.js plus five test files
+tests/          support.js plus six test files
 vendor/, dist/  generated, gitignored
 ```
 
@@ -206,10 +230,25 @@ What Works — Do Not Regress It
   newline to any other value — so `{a: 1} | to yaml` ends with two newlines and a table
   with one. `render_pipeline` returns a `Rendering` carrying that distinction. Guessing
   from the text (append only if not already present) gets `to yaml` wrong.
+- **`http get`, `post`, `head`, `put`, `patch`, `delete`, `options`** — Nushell's own
+  commands driving the real ureq, with the socket replaced by a host round trip. See
+  [docs/http-over-fetch.md](docs/http-over-fetch.md), and the caveat below.
+
+🚨 **`http get` is the one feature where a local run does not predict the browser.**
+A browser refuses a cross-origin read unless the server sends
+`Access-Control-Allow-Origin`. `api.github.com` and `httpbin.org` do; most do not.
+The failure carries no status code, because a browser will not say more. Every other
+divergence in this project is a bug; this one is the platform, and any honest
+description of the build has to say so.
+
+Two flags are refused rather than quietly ignored: `--insecure` (a browser verifies
+certificates itself) and `--unix-socket`. Redirects are followed by Nushell under
+Node but by the browser itself under XHR, which does not expose the hops — so
+`--full`'s redirect history is shorter in a tab.
 
 Genuine remaining gaps: `par-each` ("Error creating thread pool" — no threads),
-`http get`/`post` (no sockets), external commands (no processes), and `$nu` (populating it
-reaches `std::process::id()`, which traps; so bare `use std` fails while `use std/assert`
+external commands (no processes), and `$nu` (populating it reaches
+`std::process::id()`, which traps; so bare `use std` fails while `use std/assert`
 works).
 
 ---
@@ -224,15 +263,23 @@ CodeCompared's `components/NushellRunner.astro` loads a wasm-bindgen module and 
 1. Vendor `dist/nushell.wasm`, all of `runtime/` and `runtime/vendor/` into
    `public/nushell/` — a fetch/vendor step like `scripts/fetch-zsh-runtime.mjs`,
    recording upstream size and sha256 so drift is visible in the diff.
-2. Replace the loader with `createNushell({ wasm, files })`; `runCode` returns the same
-   `{ ok, output, error }` shape it always did.
+2. Replace the loader with `createNushellWorker({ wasm, files })` — the worker host, not
+   the in-thread one. `runCode` returns the same `{ ok, output, error }` shape it always
+   did, but as a promise, and it is the only host where `http get` works in a browser.
 3. Seed `files` with whatever the `ls`/`open` rows expect.
+4. The runtime is now three files plus the shim: `engine.js`, `http.js` and
+   `fetch-worker.js` alongside `worker.js` and `nushell.js`. Vendoring only some of
+   them leaves the module unable to instantiate, because the `nushell` import
+   namespace comes from `http.js`.
 
 - Pages: `/ruby/nushell` (88 concepts) and `/bash/nushell` (62 concepts).
 - **9 rows were disabled for reasons this project has now fixed**: on `/ruby/nushell`,
   `ls`, `open` and `^echo`; on `/bash/nushell`, the `externals` section. `ls` and `open`
   can be re-enabled. `^echo` and the externals section cannot — there is still no process
-  to start — and neither can `par-each`.
+  to start — and neither can `par-each`. Any `http get` row can be re-enabled only if
+  the URL it uses sends `Access-Control-Allow-Origin`; otherwise the row would fail on
+  the site while passing in a terminal, which is exactly the divergence those rows
+  exist to avoid.
 
 ---
 

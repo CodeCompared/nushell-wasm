@@ -52,7 +52,7 @@ Blocked, and by what
 | ----------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | External commands (`^grep`, `complete`, `exec`) | No processes in a browser.                                    | No. Fundamental.                                                                                                                                        |
 | Plugins (`polars`, `nu_plugin_formats`, …)      | Plugins *are* subprocesses.                                   | No, not without a wholly different plugin transport.                                                                                                    |
-| `http get` / `post`                             | No sockets.                                                   | **Yes, partly** — see [http-over-fetch.md](http-over-fetch.md). Bounded by CORS forever.                                                                |
+| ~~`http get` / `post`~~                         | ~~No sockets.~~                                               | **Done, 2026-08-12** — see [http-over-fetch.md](http-over-fetch.md). Bounded by CORS forever, which is the one divergence this project cannot close.    |
 | `par-each`                                      | No threads; rayon cannot build a pool.                        | Only with real wasm threads — see [threads.md](threads.md). `each` does the same work in order.                                                         |
 | `job spawn`                                     | Registered but needs threads, so it fails at runtime.         | Same as `par-each` — see [threads.md](threads.md). It fails clearly ("Failed to spawn thread for job / Unsupported"), so leaving it registered is fine. |
 | `explore` (the TUI data browser)                | crossterm, and a terminal to draw in.                         | Not as-is. A browser equivalent would be a *reimplementation*, which is exactly what this project avoids.                                               |
@@ -87,7 +87,16 @@ Things worth doing next, in order
    tell "I know what you meant" from "this really was a call to another program"
    and answer each differently. See the second half of the patch header.
 4. ~~**SQLite**, if the C build cooperates.~~ **Done, 2026-08-02.** See below.
-5. **`http get`**, if the demos are worth the cost. See the other document.
+5. ~~**`http get`**, if the demos are worth the cost.~~ **Done, 2026-08-12.** The
+   demos were judged worth it. What it cost, and the CORS asterisk that never goes
+   away, are written up at the end of [http-over-fetch.md](http-over-fetch.md). The
+   demo page has a "The network" section, marked as needing a live connection.
+
+With those, the ordered list is empty. What remains is
+[threads](threads.md) — `par-each` and `job spawn` — which is the one entry that was
+never gated on a decision, only on a synchronous syscall proxy between workers and on
+cross-origin isolation that GitHub Pages cannot grant without the `coi-serviceworker`
+trick.
 
 SQLite, and what it actually took
 ---------------------------------

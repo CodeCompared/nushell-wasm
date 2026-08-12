@@ -105,7 +105,12 @@ to make a four-element `par-each` faster than `each` regardless — the demo val
 "it works", not "it is quicker".
 
 Against that: cross-origin isolation and a synchronous syscall proxy between workers
-— the async public API is no longer on the list, having been done. Worth it only if wasm threads are wanted for their own sake, or
-if some later feature needs blocking I/O off the main thread anyway — which, notably,
-[the `http get` route](http-over-fetch.md) also does, and which would share most of
-this machinery. If both are ever wanted, do them together.
+— the async public API is no longer on the list, having been done.
+
+The hope recorded here, that `http get` would need the same machinery and the two
+could be built together, did not survive contact with the work. `http get` shipped on
+2026-08-12 needing **neither** cross-origin isolation nor a syscall proxy: synchronous
+`XMLHttpRequest` blocks inside a worker without a `SharedArrayBuffer`, so there was
+nothing to share. Threads still want both. Nothing has been built toward them.
+
+So this is worth doing only if wasm threads are wanted for their own sake.

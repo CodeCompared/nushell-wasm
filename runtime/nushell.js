@@ -15,9 +15,13 @@
 // The worker is also the only place two things can ever work. `Atomics.wait` — how a
 // wasm thread blocks — is forbidden on a browser's main thread, and so is
 // synchronous `XMLHttpRequest`, which is the one way a synchronous call inside
-// WebAssembly can wait for an HTTP response. `par-each` needs the first and
-// `http get` needs the second. See docs/threads.md and docs/http-over-fetch.md;
-// neither is built yet, and neither can be built against the main thread.
+// WebAssembly can wait for an HTTP response.
+//
+// `http get` needs the second, and is built: in a browser it works in the worker host
+// and reports what it needs on the main thread. Under Node both hosts manage it,
+// because Node permits `Atomics.wait` everywhere. See runtime/http.js.
+//
+// `par-each` needs the first and is not built; see docs/threads.md.
 
 export { createEngine as createNushell } from "./engine.js";
 

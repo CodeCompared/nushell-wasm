@@ -20,6 +20,7 @@ import {
     wasi as preview1,
     WASI,
 } from "./vendor/browser_wasi_shim/index.js";
+import { createHttpTransport } from "./http.js";
 
 const HOME_DIRECTORY = "/home/user";
 
@@ -136,6 +137,76 @@ function readResult(exports, resultPointer) {
     return JSON.parse(document);
 }
 
+/// Wraps a transport in the two functions the module imports.
+///
+/// The answer is fetched in two steps because the module cannot size a buffer for
+/// something it has not seen: `http_round_trip` performs the exchange and reports how
+/// many bytes are waiting, `http_take_answer` copies them in. Between the two calls
+/// the bytes live here.
+///
+/// Every view of WebAssembly memory is built at the moment it is used. Nothing here
+/// can grow the memory mid-call, but a view cached across calls would be detached by
+/// a later snippet that does, and the bug that produces is a confusing one.
+function buildHttpImport(transport) {
+    let memoryOf = () => {
+        throw new Error("the Nushell module asked for HTTP before it finished loading");
+    };
+    let answer = new Uint8Array(0);
+
+    return {
+        useMemory(lookup) {
+            memoryOf = lookup;
+        },
+
+        imports: {
+            http_round_trip(
+                originPointer,
+                originLength,
+                requestPointer,
+                requestLength,
+                failedPointer,
+            ) {
+                const memory = memoryOf().buffer;
+                const origin = decoder.decode(
+                    new Uint8Array(memory, originPointer, originLength),
+                );
+                const request = new Uint8Array(memory, requestPointer, requestLength);
+
+                // A throw here would cross back into WebAssembly and trap the whole
+                // module, losing both the reason and everything the snippet had
+                // printed. Nushell has a perfectly good way to report a failed
+                // request, so anything unexpected is reported that way instead.
+                let outcome;
+                try {
+                    outcome = transport.roundTrip(origin, request);
+                } catch (failure) {
+                    outcome = {
+                        failed: true,
+                        answer: encoder.encode(
+                            `the host could not perform the request: ${failure?.message ?? failure}`,
+                        ),
+                    };
+                }
+                answer = outcome.answer;
+
+                new DataView(memoryOf().buffer).setUint32(
+                    failedPointer,
+                    outcome.failed ? 1 : 0,
+                    true,
+                );
+                return answer.length;
+            },
+
+            http_take_answer(destination, length) {
+                new Uint8Array(memoryOf().buffer, destination, length).set(
+                    answer.subarray(0, length),
+                );
+                answer = new Uint8Array(0);
+            },
+        },
+    };
+}
+
 /// Loads the engine.
 ///
 /// `wasm` is a URL, a `Response`, an `ArrayBuffer` or a `WebAssembly.Module`.
@@ -179,12 +250,19 @@ export async function createEngine({
     );
 
     const module = await compile(wasm);
+    const http = buildHttpImport(await createHttpTransport());
     const instance = await WebAssembly.instantiate(module, {
         wasi_snapshot_preview1: wasi.wasiImport,
+        // The one import namespace that is not WASI. `http get` and its siblings are
+        // Nushell's real commands driving the real ureq, but ureq's socket does not
+        // exist here, so the exchange itself crosses back out to the host. Every host
+        // that loads this module has to supply these two functions; see http.js.
+        nushell: http.imports,
     });
     wasi.initialize(instance);
 
     const exports = instance.exports;
+    http.useMemory(() => exports.memory);
     // Before the first run: setting it later throws away the cached engine and pays
     // for the standard library to be parsed again.
     exports.nushell_set_ansi_coloring(color ? 1 : 0);

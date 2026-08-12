@@ -81,6 +81,35 @@
     }
 }
 
+/* An explicit choice from the toggle, which has to win in BOTH directions — a
+   reader on a dark machine asking for light is the case a `prefers-color-scheme`
+   media query alone cannot serve. `:root[data-theme]` outranks the plain `:root`
+   above whichever way the system is set, so source order does not matter here.
+
+   `color-scheme` is set alongside, or the scrollbars and the canvas keep the
+   system's answer and the page ends up light with a dark gutter. */
+:root[data-theme="light"] {
+    color-scheme: light;
+
+    --paper: var(--paper-light);
+    --surface: var(--surface-light);
+    --ink: var(--ink-light);
+    --quiet: var(--quiet-light);
+    --rule: var(--rule-light);
+    --signal: var(--signal-light);
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+
+    --paper: var(--paper-dark);
+    --surface: var(--surface-dark);
+    --ink: var(--ink-dark);
+    --quiet: var(--quiet-dark);
+    --rule: var(--rule-dark);
+    --signal: var(--signal-dark);
+}
+
 *,
 *::before,
 *::after {
@@ -145,8 +174,45 @@ a:hover {
 .colophon {
     display: flex;
     flex-wrap: wrap;
+    align-items: baseline;
     gap: 0.5rem 1.75rem;
     margin-bottom: 1.5rem;
+}
+
+/* ─── The theme control ────────────────────────────────────────────────── */
+
+/* Pushed to the end of the colophon rather than floated somewhere clever, so it
+   wraps with everything else on a narrow screen instead of overlapping the title. */
+.theme-toggle {
+    margin-inline-start: auto;
+    padding: 0.25rem 0.6rem;
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    background: none;
+    color: var(--quiet);
+    font: inherit;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.theme-toggle:hover {
+    color: var(--ink);
+    border-color: var(--ink);
+}
+
+.theme-toggle:focus-visible {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+}
+
+/* The state, spelled out. A control that only shows an icon leaves a reader
+   guessing whether the sun means "it is light" or "make it light". */
+.theme-toggle .theme-state {
+    color: var(--signal);
 }
 
 .masthead h1 {
@@ -311,6 +377,27 @@ a:hover {
     margin: 0.9rem 0 0 3rem;
     color: var(--quiet);
     text-wrap: pretty;
+}
+
+/* Every other section runs with nothing plugged in. This one does not, and a
+   reader deserves to know that before an example fails on them. */
+.section-head p.needs-network {
+    display: flex;
+    gap: 0.6rem;
+    padding-left: 0.85rem;
+    border-left: 2px solid var(--signal);
+    font-size: 0.9rem;
+}
+
+.section-head p.needs-network::before {
+    content: "Needs the network";
+    flex: none;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--signal);
+    padding-top: 0.15em;
 }
 
 /* ─── One example ──────────────────────────────────────────────────────── */

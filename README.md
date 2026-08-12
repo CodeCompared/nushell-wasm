@@ -71,6 +71,34 @@ await nushell.reset();      // back to the seed files, without recompiling
 await nushell.terminate();
 ```
 
+### If you instantiate the module yourself
+
+The module is not a pure WASI reactor. Besides `wasi_snapshot_preview1` it imports a
+**`nushell`** namespace holding `http_round_trip` and `http_take_answer`, which is how
+the HTTP commands reach the host. A host that supplies only the WASI imports will fail
+at instantiation with a `LinkError` naming one of those two — so vendor
+`runtime/http.js` along with `runtime/engine.js`, and it is handled for you.
+
+For a host that wants everything except HTTP, two stubs are enough, and the commands
+then report the reason rather than the module failing to load:
+
+```js
+let reason = new TextEncoder().encode("this host does not support HTTP requests");
+
+const imports = {
+    nushell: {
+        // 1 means "what follows is why there is no response", not a response.
+        http_round_trip(_origin, _originLength, _request, _requestLength, failed) {
+            new DataView(memory.buffer).setUint32(failed, 1, true);
+            return reason.length;
+        },
+        http_take_answer(destination, length) {
+            new Uint8Array(memory.buffer, destination, length).set(reason);
+        },
+    },
+};
+```
+
 How it works
 ------------
 
@@ -94,13 +122,23 @@ Two pieces make it work:
   a channel — which never completes without threads — so on wasm it walks on the
   calling thread instead.
 
+  The same patch splits an `http` feature out of `network`, which likewise bundles
+  the HTTP commands with a name resolver that wants libc and an update checker with
+  no business in a browser. It also replaces the tail of ureq's connector chain — the
+  SOCKS hop, the TCP socket, the TLS on top — with a transport that hands the finished
+  request to the host and replays the answer back. Everything above the transport is
+  Nushell's own: redirects, gzip, header parsing, content-type sniffing.
+
 * **A host, in `runtime/engine.js`.** WASI means every file operation arrives in
   JavaScript as a preview 1 call, which an in-memory filesystem answers. The host
   also supplies `$env` (including `PWD`, which the old build did not have at all) and
-  keeps modification times.
+  keeps modification times. `runtime/http.js` is the other half: a round trip that
+  genuinely blocks, which is synchronous `XMLHttpRequest` in a browser worker and
+  `Atomics.wait` against a helper thread under Node.
 
 There is no wasm-bindgen: a WASI module is instantiated by the WASI host, so the
-boundary is three exported functions and a length-prefixed buffer.
+boundary is three exported functions and a length-prefixed buffer, plus one imported
+`nushell` namespace holding the two functions the HTTP transport calls.
 
 Verifying
 ---------
@@ -117,8 +155,12 @@ What a browser still cannot do
 ------------------------------
 
 * **External commands** — no process to start.
-* **Networking** — `http get` needs sockets.
 * **Threads** — `par-each` cannot build a thread pool.
+* **Cross-origin HTTP** — `http get` works, but a browser will not let a page read a
+  response from another site unless that site sends `Access-Control-Allow-Origin`.
+  `api.github.com` does; most do not. This is the one place where running a snippet
+  locally does not predict the browser, and nothing on this side can change it. On a
+  page's main thread the commands do not work at all — use `createNushellWorker`.
 * **Directory sizes** — `ls` reports `0 B` for a directory; an in-memory filesystem
   has no blocks to count. Every other column matches a terminal.
 * **`$nu`** — populating it reaches for `std::process::id()`, which traps. The

@@ -5,7 +5,7 @@
 // advertisement. Clicking Run and reading the output does not catch that; this does.
 
 import { strict as assert } from "node:assert";
-import { describe, it } from "node:test";
+import { describe, it, before } from "node:test";
 
 import { GROUPS, PLAYGROUND, SEED_FILES } from "../demo/examples.js";
 import {
@@ -31,13 +31,44 @@ const DIVERGES = new Map([
 const EXAMPLES = [
     { group: "playground", label: "the playground snippet", source: PLAYGROUND },
     ...GROUPS.flatMap((group) =>
-        group.examples.map((example) => ({ group: group.title, ...example })),
+        group.examples.map((example) => ({
+            group: group.title,
+            needsNetwork: group.needsNetwork === true,
+            ...example,
+        })),
     ),
 ];
 
+/// Whether the host the network examples use will answer.
+///
+/// Those examples are still held to byte-for-byte agreement — both engines fetch the
+/// same URL seconds apart, so a changing API is not really a risk — but a suite that
+/// fails on a train is no use to anyone, so they skip when there is nothing to reach.
+///
+/// Anything other than a 2xx counts as unreachable, which deliberately includes the
+/// 403 that api.github.com returns once an unauthenticated address has used its sixty
+/// requests in an hour. One run of this suite spends about a dozen of them, so a few
+/// runs back to back will hit it, and skipping is the right answer when it happens.
+let networkAvailable = false;
+
 describe("the demo page examples", () => {
-    for (const { group, label, source, expectFailure } of EXAMPLES) {
-        it(`${group}: ${label}`, { skip: available ? false : "nu is not installed" }, async () => {
+    before(async () => {
+        try {
+            const response = await fetch("https://api.github.com/repos/nushell/nushell", {
+                signal: AbortSignal.timeout(10_000),
+            });
+            networkAvailable = response.ok;
+        } catch {
+            networkAvailable = false;
+        }
+    });
+
+    for (const { group, label, source, expectFailure, needsNetwork } of EXAMPLES) {
+        it(`${group}: ${label}`, { skip: available ? false : "nu is not installed" }, async (context) => {
+            if (needsNetwork && !networkAvailable) {
+                context.skip("api.github.com is not reachable");
+                return;
+            }
             const nushell = await loadNushell(SEED_FILES);
             const directory = writeSeedFiles(SEED_FILES);
 

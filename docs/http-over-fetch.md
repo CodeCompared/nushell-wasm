@@ -1,10 +1,11 @@
-http get in the browser — findings
-==================================
+http get in the browser
+=======================
 
-*Investigated 2026-08-01. Updated 2026-08-02, when the central assumption was
-tested rather than assumed — see "Proven" below. Still not built; this is the record
-of what it would take and what it would cost, so the decision does not have to be
-re-derived.*
+*Investigated 2026-08-01. The central assumption was tested rather than assumed on
+2026-08-02 — see "Proven". **Built 2026-08-12** — see "What it turned out to be" at
+the bottom, which is the part to read if you only want to know how it works now.
+Everything above that is the reasoning that led there, kept because it records why
+each decision went the way it did.*
 
 The short version
 -----------------
@@ -219,3 +220,91 @@ What is left
 
 Step 3's prerequisite is done: [the engine moved into a worker](../runtime/nushell.js)
 on 2026-08-02, so there is somewhere for a blocking call to block.
+
+
+What it turned out to be, 2026-08-12
+------------------------------------
+
+All four steps, done. `http get`, `post`, `head`, `put`, `patch`, `delete` and
+`options` all run in the browser. Five pieces:
+
+**The feature split.** `patches/nu-command-0.114.1-browser.patch` grows a third
+section. `http` holds `ureq`, `multipart-rs` and `uuid`; `network` now means `http`
+plus `dns-lookup`, `update-informer`, and the `port` and `version check` commands,
+which are networking but are not speaking HTTP. `tls` follows `http` but only off
+wasm — a browser negotiates its own.
+
+One surprise, and it is worth knowing about: **ureq's `socks-proxy` feature does not
+build for wasm.** The `socks` crate calls `readv`/`writev` on a `UdpSocket`, which
+wasm32 does not have. It is asked for through a `[target.'cfg(not(target_arch =
+"wasm32"))']` dependency entry instead of a feature list, which keeps a native build
+byte-identical while leaving it out here. The same trick would work for anything else
+that turns out to be native-only.
+
+**The transport**, `network/http/wasm_transport.rs`, is about 120 lines and does
+exactly what the prototype above did: keep what ureq writes, hand it over on the
+first read, replay the answer. Two details that were not obvious from the prototype:
+
+* **`is_tls()` must return true for an `https` URI.** `run.rs` checks
+  `details.needs_tls() && !connection.is_tls()` and fails with `Error::TlsRequired`
+  otherwise, so every https request would have failed. It is not a fib — the host
+  really does negotiate the TLS.
+* **`is_open()` must return false once the answer has been served.** ureq pools
+  transports, and a pooled one here would replay the same response to the next
+  request.
+
+**The thing none of the reasoning above predicted** is that the transport was not the
+last obstacle. With all of it in place, every command still failed:
+
+```
+Error: nu::shell::io::unsupported
+  x I/O error
+  `->   x Could not spawn HTTP requester
+```
+
+`client.rs` makes the request on a **spawned thread** and polls a channel every
+100 ms, so that ctrl-c can interrupt a request blocked in a socket read. It is
+exactly the shape of the `ls` rayon problem the filesystem patch already had to
+solve, in a place nothing in this document thought to look, and the message names a
+resource limit rather than the missing platform feature it actually is. On wasm the
+request is made on the calling thread. Nothing is lost: there is no ctrl-c in a
+browser tab, and the host performs the whole exchange in one call that could not be
+interrupted partway regardless.
+
+The lesson worth carrying forward: **grep the feature's own code for `thread::` and
+`std::process::` before assuming a feature is only blocked by the obvious thing.**
+Two of the three features this project has added turned out to have a threading
+assumption buried behind the interesting problem.
+
+**The import**, two functions in a `nushell` namespace. The answer comes back in two
+steps — `http_round_trip` performs the exchange and returns how many bytes are
+waiting, `http_take_answer` copies them in — because the module cannot size a buffer
+for something it has not seen. The request carries its origin separately, since the
+request line only has the path and there is no scheme anywhere in the wire format.
+
+**The blocking**, `runtime/http.js`, exactly as planned: synchronous
+`XMLHttpRequest` in a browser worker, and under Node a helper thread with
+`Atomics.wait` on a shared word. The Node side does not need a chunked ring buffer
+after all — `receiveMessageOnPort` drains a queued message synchronously, so the
+helper posts the answer, then notifies, and the waiting thread picks it up without an
+event loop ever running. On a browser's main thread neither mechanism is permitted,
+so the commands report that they need `createNushellWorker` rather than failing
+obscurely.
+
+**Tests**, in `tests/http.test.js`. A server starts in the harness and both engines
+fetch from it, so the ordinary run is offline and deterministic; one test reaches
+api.github.com and skips itself when it cannot. The demo page's own network examples
+are held to the same byte-for-byte standard as every other example.
+
+### What is different from a terminal, and permanently
+
+* **CORS**, as predicted, and it is the whole of the cost. A browser will not let a
+  page read a cross-origin response unless the server allows it.
+* **`--insecure` and `--unix-socket` are refused**, rather than accepted and ignored.
+* **Redirects** are followed by Nushell under Node and by the browser under XHR,
+  which does not expose the hops, so `--full`'s redirect history is shorter in a tab.
+* **Request headers a browser reserves** — `user-agent` among them — cannot be set,
+  so a server that echoes them sees the browser's, not `nushell`'s.
+* **The Node suite never exercises the XHR path.** Node permits `Atomics.wait`
+  everywhere, so both of its hosts take the helper-thread route. Only loading the
+  page in a real browser covers the other one.

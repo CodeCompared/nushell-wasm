@@ -70,7 +70,11 @@ export const GROUPS = [
             { label: "JSON to a table", source: `'[{"id":1,"tag":"a"},{"id":2,"tag":"b"}]' | from json` },
             { label: "Table to TOML", source: "{server: {host: localhost, port: 8080}} | to toml" },
             { label: "Round-trip through nuon", source: "[[a b]; [1 2]] | to nuon | from nuon" },
-            { label: "Markdown out", source: "open servers.csv | select name region | to md" },
+            // `--pretty` pads the cells so the columns line up. Without it `to md`
+            // emits the minimum a Markdown parser accepts, which renders the same and
+            // is unreadable in the source — which is the form anyone looking at this
+            // example is actually going to copy.
+            { label: "Markdown out", source: "open servers.csv | select name region | to md --pretty" },
             { label: "XML in", source: `'<config><server host="localhost"><port>8080</port></server></config>'\n| from xml\n| get content` },
             { label: "HTML out", source: "open servers.csv | select name region | to html --partial --no-color" },
         ],
@@ -94,6 +98,42 @@ export const GROUPS = [
             // connection held open for the module's lifetime — see SCRATCH_DATABASE in
             // src/lib.rs — without which every command saw an empty database.
             { label: "A scratch table, with no file at all", source: `stor reset\nstor create --table-name visits --columns {page: str, seconds: int}\nstor insert --table-name visits --data-record {page: /index, seconds: 12}\nstor insert --table-name visits --data-record {page: /docs, seconds: 47}\n\nstor open | query db "select page, seconds from visits order by seconds desc"` },
+        ],
+    },
+    {
+        title: "The network",
+        blurb:
+            "Nushell's own http commands, driving the same ureq a terminal drives. " +
+            "What is missing in a browser is the socket underneath it, so the page " +
+            "hands the finished request to the browser and replays the answer back. " +
+            "These need a live connection, and they only work against hosts that allow " +
+            "a page to read them — api.github.com does; most do not, and no amount of " +
+            "care on this side changes that.",
+        needsNetwork: true,
+        examples: [
+            // The one that sells it: a remote API treated as a spreadsheet.
+            {
+                label: "A remote API is a table",
+                source: `http get https://api.github.com/repos/nushell/nushell/releases\n| select tag_name published_at\n| first 5`,
+            },
+            {
+                label: "So the rest of the language applies to it",
+                source: `http get https://api.github.com/repos/nushell/nushell/releases\n| select tag_name published_at\n| upsert published_at { into datetime | format date "%B %-d, %Y" }\n| first 5`,
+            },
+            // `http get` parses by content type the same way `open` parses by
+            // extension, which is why nothing above had to say "from json".
+            {
+                label: "Nothing above said `from json`",
+                source: `http get https://api.github.com/repos/nushell/nushell\n| select full_name language stargazers_count\n| transpose field value`,
+            },
+            {
+                label: "The whole response, when you want it",
+                source: `http get --full https://api.github.com/repos/nushell/nushell | get status`,
+            },
+            {
+                label: "A failure is a value like any other",
+                source: `try {\n    http get https://api.github.com/repos/nushell/does-not-exist\n} catch { |failure|\n    $"the API said: ($failure.msg)"\n}`,
+            },
         ],
     },
     {

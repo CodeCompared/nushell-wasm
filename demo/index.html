@@ -12,6 +12,22 @@
             content="Nushell 0.114.1 compiled to WebAssembly, with a working filesystem. No server."
         />
         <link rel="stylesheet" href="demo.css" />
+        <script>
+            // A stored theme choice has to be on the element before the first paint.
+            // `demo.js` is a module, and modules are deferred until the document has
+            // parsed — setting it there would let the page paint in the system's
+            // colors first and then visibly flip, which is exactly the flash this
+            // avoids. Hence a few lines inline rather than an import.
+            try {
+                const stored = localStorage.getItem("nushell-wasm-theme");
+                if (stored === "light" || stored === "dark") {
+                    document.documentElement.dataset.theme = stored;
+                }
+            } catch {
+                // Reading localStorage throws outright when a browser is configured
+                // to block storage. Following the system is a perfectly good answer.
+            }
+        </script>
         <link
             rel="icon"
             href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='13' font-size='13' font-family='monospace'>&gt;</text></svg>"
@@ -23,6 +39,9 @@
                 <span class="label">Nushell 0.114.1</span>
                 <span class="label">WebAssembly · WASI</span>
                 <span class="label">No server</span>
+                <button type="button" class="theme-toggle" id="theme-toggle">
+                    Theme <span class="theme-state" id="theme-state">Auto</span>
+                </button>
             </div>
 
             <h1>A real Nushell,<br />in a <em>browser tab</em>.</h1>
@@ -80,21 +99,30 @@
                     <ul class="limits">
                         <li>
                             <strong>External commands.</strong> There is no process to
-                            start, so <code>^grep</code> and friends say so rather than
-                            pretending.
+                            start, so <code>ffmpeg -i clip.mp4</code> or
+                            <code>docker ps</code> says so rather than pretending. A name
+                            this shell does know, mistyped, gets Nushell's own answer
+                            instead — <code>strlength</code> replies
+                            <em>did you mean <code>length</code></em>, exactly as a
+                            terminal would.
                         </li>
                         <li>
-                            <strong>Networking.</strong> <code>http get</code> needs
-                            sockets.
+                            <strong>Most of the web.</strong> <code>http get</code> works,
+                            but a browser will not let this page read a response from
+                            another site unless that site says it may, with an
+                            <code>Access-Control-Allow-Origin</code> header.
+                            <code>api.github.com</code> does. Most sites do not, and
+                            nothing on this side can change that — it is the one place
+                            where what a terminal does and what this page does come apart.
                         </li>
                         <li>
                             <strong>Threads.</strong> <code>par-each</code> cannot build a
                             thread pool; <code>each</code> does the same work in order.
                         </li>
                         <li>
-                            <strong>Your own files.</strong> The filesystem is a
-                            page-lifetime one built in JavaScript. Nothing on your machine
-                            is readable from here, and everything you write is gone on
+                            <strong>Your own files.</strong> The virtual filesystem lasts
+                            for the lifetime of the page. Nothing on your machine is
+                            readable from here, and everything you write is gone on
                             reload.
                         </li>
                         <li>

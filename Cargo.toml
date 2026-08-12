@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 nu-cmd-lang = { version = "0.114.1", default-features = false }
 nu-cmd-extra = { version = "0.114.1", default-features = false }
-nu-command = { version = "0.114.1", default-features = false, features = ["js", "rand", "filesystem", "sqlite"] }
+nu-command = { version = "0.114.1", default-features = false, features = ["js", "rand", "filesystem", "http", "sqlite"] }
 nu-engine = { version = "0.114.1", default-features = false }
 nu-parser = { version = "0.114.1", default-features = false }
 nu-protocol = { version = "0.114.1", default-features = false }
@@ -34,9 +34,12 @@ rusqlite = { version = "0.40.1", features = ["bundled"] }
 
 # `nu-command`'s filesystem commands are locked behind its `os` feature, which also
 # drags in a terminal (crossterm, reedline), subprocesses (os_pipe) and a filesystem
-# watcher — none of which build for WebAssembly. The vendored copy splits a
-# `filesystem` feature back out of that bundle; `scripts/vendor-nu-command.sh`
-# rebuilds it from the crates.io source plus `patches/`.
+# watcher — none of which build for WebAssembly. Its HTTP commands are behind
+# `network`, which likewise drags in a name resolver that wants libc and an
+# update checker that has no business in a browser. The vendored copy splits a
+# `filesystem` and an `http` feature back out of those bundles, and gives `http` a
+# transport that hands the exchange to the host instead of opening a socket;
+# `scripts/vendor-nu-command.sh` rebuilds it from the crates.io source plus `patches/`.
 [patch.crates-io]
 nu-command = { path = "vendor/nu-command" }
 

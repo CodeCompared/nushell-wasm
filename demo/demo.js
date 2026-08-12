@@ -172,6 +172,19 @@ function buildSection(group, index, spine) {
     blurb.textContent = group.blurb;
 
     head.append(heading, blurb);
+
+    // Everything else on this page runs with the network unplugged. Saying so where
+    // a section does not means a reader who is offline, or behind a proxy, or on a
+    // host that will not let a page read it, sees the failure for what it is.
+    if (group.needsNetwork) {
+        const notice = document.createElement("p");
+        notice.className = "needs-network";
+        notice.textContent =
+            "These examples need a live connection, and will fail against any host " +
+            "that does not allow a page to read it.";
+        head.append(notice);
+    }
+
     section.append(head);
 
     addSpineEntry(spine, identifier, ordinal, group.title);
@@ -230,6 +243,60 @@ async function refreshFileTree() {
     fileTree.textContent = lines.join("\n") || "(empty)";
 }
 
+/// Where a deliberate theme choice is remembered. Read by the inline script in
+/// index.html, which runs before the first paint.
+const THEME_KEY = "nushell-wasm-theme";
+
+/// Auto, then light, then dark, then back to auto.
+///
+/// Three states rather than two on purpose. A plain light/dark switch has no way back
+/// to "whatever this machine says", so a reader who touches it once is stuck with a
+/// fixed answer forever — including when their machine turns dark at sunset. Auto is
+/// the starting state and it stays reachable.
+const THEMES = ["auto", "light", "dark"];
+
+/// Applies a choice and remembers it. "auto" removes both the attribute and the
+/// stored value, so the `prefers-color-scheme` rules in the stylesheet take over.
+function installThemeToggle() {
+    const button = document.getElementById("theme-toggle");
+    const state = document.getElementById("theme-state");
+
+    const show = () => {
+        const choice = document.documentElement.dataset.theme ?? "auto";
+        state.textContent = choice[0].toUpperCase() + choice.slice(1);
+        button.setAttribute(
+            "aria-label",
+            `Color theme: ${state.textContent.toLowerCase()}. Activate to change it.`,
+        );
+        return choice;
+    };
+
+    let choice = show();
+
+    button.addEventListener("click", () => {
+        choice = THEMES[(THEMES.indexOf(choice) + 1) % THEMES.length];
+
+        if (choice === "auto") {
+            delete document.documentElement.dataset.theme;
+        } else {
+            document.documentElement.dataset.theme = choice;
+        }
+
+        try {
+            if (choice === "auto") {
+                localStorage.removeItem(THEME_KEY);
+            } else {
+                localStorage.setItem(THEME_KEY, choice);
+            }
+        } catch {
+            // Storage can be blocked outright. The choice still applies to this page;
+            // it just will not survive a reload.
+        }
+
+        show();
+    });
+}
+
 /// Throws the filesystem away and starts over with the seed files.
 ///
 /// Nothing resets on its own: the whole point of one shared filesystem is that a file
@@ -242,6 +309,11 @@ async function reset() {
 }
 
 async function main() {
+    // Before anything that can be slow. The engine takes twenty seconds to start, and
+    // a reader who lands on the wrong theme should not have to wait for it to finish
+    // before they can fix that.
+    installThemeToggle();
+
     const buttons = [];
     const spine = document.getElementById("spine-list");
 
