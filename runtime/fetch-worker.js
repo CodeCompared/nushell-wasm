@@ -13,18 +13,18 @@
 
 import { workerData } from "node:worker_threads";
 
-import { CHUNKED_REQUEST, parseRequest } from "./http.js";
+import { CHUNKED_REQUEST, parseRequest, route } from "./http.js";
 
 /// Headers Node's fetch computes for itself, and rejects the request for supplying.
 const HEADERS_FETCH_OWNS = new Set(["host", "connection", "content-length", "transfer-encoding"]);
 
 const { signal, port } = workerData;
 
-port.on("message", async ({ origin, request }) => {
+port.on("message", async ({ origin, httpProxy, request }) => {
     let answer;
 
     try {
-        answer = await perform(origin, new Uint8Array(request));
+        answer = await perform(origin, httpProxy, new Uint8Array(request));
     } catch (failure) {
         answer = { failure: `${failure?.message ?? failure} (requesting ${origin})` };
     }
@@ -34,13 +34,13 @@ port.on("message", async ({ origin, request }) => {
     Atomics.notify(signal, 0);
 });
 
-async function perform(origin, request) {
+async function perform(origin, httpProxy, request) {
     const { method, target, headers, body, chunked } = parseRequest(request);
     if (chunked) {
         return { failure: CHUNKED_REQUEST };
     }
 
-    const response = await fetch(origin + target, {
+    const response = await fetch(route(httpProxy, origin + target), {
         method,
         headers: headers.filter(([name]) => !HEADERS_FETCH_OWNS.has(name.toLowerCase())),
         body: body.length > 0 ? body : undefined,

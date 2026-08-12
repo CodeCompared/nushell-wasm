@@ -22,18 +22,21 @@ port.listen(async (message) => {
     }
 });
 
-async function handle({ type, wasm, files, environment, color, source, path }) {
+/// Kept from the `create` request so that `reset` builds the same engine again.
+let settings = {};
+
+async function handle({ type, wasm, files, environment, color, httpProxy, source, path }) {
     switch (type) {
         case "create":
             // Compiling here rather than in `createEngine` means the module survives
             // a `reset`, which is the whole reason the demo page's Reset button is
             // instant instead of a fourteen-megabyte recompile.
             compiled = wasm instanceof WebAssembly.Module ? wasm : await compile(wasm);
+            settings = { environment, color, httpProxy };
             engine = await createEngine({
                 wasm: compiled,
                 files,
-                environment,
-                color,
+                ...settings,
                 onDiagnostic: (text) => port.send({ type: "diagnostic", text }),
             });
             return engine.home;
@@ -42,6 +45,7 @@ async function handle({ type, wasm, files, environment, color, source, path }) {
             engine = await createEngine({
                 wasm: compiled,
                 files,
+                ...settings,
                 onDiagnostic: (text) => port.send({ type: "diagnostic", text }),
             });
             return engine.home;

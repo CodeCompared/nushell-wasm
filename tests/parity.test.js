@@ -122,6 +122,10 @@ const SNIPPETS = {
         "ls logs | length",
         "mkdir counted; touch counted/a counted/b counted/c; ls | where name == counted | get size.0",
         "mkdir hollow; ls | where name == hollow | get size.0",
+        // `ls` reports the size the platform keeps on the directory itself, which is
+        // why Windows shows 0 there and is not wrong to. Nushell's answer to wanting
+        // the contents added up is `--du`, and it agrees byte for byte here.
+        "ls --du | where type == dir | get size",
         "open readme.md",
         "open readme.md --raw",
         "open servers.csv | where cpu > 3 | get name",

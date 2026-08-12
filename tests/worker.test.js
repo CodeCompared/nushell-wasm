@@ -87,6 +87,30 @@ describe("the engine in a worker", () => {
         assert.ok((await engine.listDirectory()).includes("servers.csv"));
     });
 
+    it("keeps the engine's settings across a reset", async () => {
+        // `reset` used to rebuild the engine from the wasm and the files alone, so a
+        // worker created with coloring on quietly lost it the first time anyone
+        // pressed Reset — and the demo page, which runs with coloring on and has a
+        // Reset button, was where that showed. Nothing caught it because every other
+        // test either resets or checks color, never both.
+        const engine = await createNushellWorker({
+            wasm: await module(),
+            files: SEED_FILES,
+            color: true,
+        });
+
+        try {
+            const before = await engine.runCode("[[a]; [1]]");
+            await engine.reset();
+            const after = await engine.runCode("[[a]; [1]]");
+
+            assert.ok(before.output.includes("["), "coloring was off to begin with");
+            assert.equal(after.output, before.output);
+        } finally {
+            await engine.terminate();
+        }
+    });
+
     it("keeps the filesystem between snippets", async () => {
         const engine = await load();
         await engine.reset();

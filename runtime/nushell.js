@@ -40,6 +40,7 @@ export async function createNushellWorker({
     files = {},
     environment = {},
     color = false,
+    httpProxy = undefined,
     onDiagnostic = (text) => console.error("[nushell-wasm]", text),
 } = {}) {
     const worker = await startWorker(new URL("./worker.js", import.meta.url));
@@ -75,7 +76,7 @@ export async function createNushellWorker({
             worker.send({ id, type, ...payload });
         });
 
-    const home = await ask("create", { wasm, files, environment, color });
+    const home = await ask("create", { wasm, files, environment, color, httpProxy });
 
     return {
         home,

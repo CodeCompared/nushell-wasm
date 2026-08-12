@@ -107,7 +107,7 @@ let cachedModule;
 /// The compiled module is cached across calls — compiling twenty megabytes of
 /// WebAssembly for every test would dominate the run — but each engine gets its own
 /// instance and therefore its own filesystem and its own memory.
-export async function loadNushell(files = SEED_FILES, { color = false } = {}) {
+export async function loadNushell(files = SEED_FILES, { color = false, httpProxy } = {}) {
     if (cachedModule === undefined) {
         cachedModule = await WebAssembly.compile(await readFile(WASM_PATH));
     }
@@ -116,6 +116,7 @@ export async function loadNushell(files = SEED_FILES, { color = false } = {}) {
         wasm: cachedModule,
         files,
         color,
+        httpProxy,
         onDiagnostic(text) {
             throw new Error(`the WebAssembly module wrote to stderr: ${text}`);
         },

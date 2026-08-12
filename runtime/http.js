@@ -85,21 +85,41 @@ const HEADERS_THAT_NO_LONGER_DESCRIBE_THE_BODY = new Set([
     "transfer-encoding",
 ]);
 
+/// Where to actually send a request for `address`.
+///
+/// With no proxy configured this is the address itself, and everything behaves as
+/// though this function were not here. With one, the request goes to the proxy
+/// instead, carrying the real address as a parameter — see docs/http-proxy.md for what
+/// a proxy is and why one would be wanted.
+///
+/// `httpProxy` is a prefix, so it ends with whatever separator it needs:
+///
+///     "https://proxy.example.com/fetch?url="
+///     "https://proxy.example.com/for/"
+///
+/// This is the entire hook. It commits nothing: this project ships no proxy and this
+/// option is unset unless a host sets it.
+export function route(httpProxy, address) {
+    return httpProxy ? httpProxy + encodeURIComponent(address) : address;
+}
+
 /// Builds whatever blocking round trip this environment can manage.
 ///
 /// The result has one method, `roundTrip(origin, request)`, taking the scheme and
 /// authority as a string and the request in HTTP wire format as bytes, and returning
 /// `{ failed, answer }` — a response in wire format, or the reason there is none.
-export async function createHttpTransport() {
+///
+/// `httpProxy`, if given, is a prefix every request is sent through. See `route`.
+export async function createHttpTransport({ httpProxy } = {}) {
     if (typeof process !== "undefined" && process.versions?.node !== undefined) {
         const threads = await import("node:worker_threads");
-        return helperThreadTransport(threads);
+        return helperThreadTransport(threads, httpProxy);
     }
 
     const inAWorker =
         typeof WorkerGlobalScope !== "undefined" && globalThis instanceof WorkerGlobalScope;
     if (inAWorker && typeof XMLHttpRequest === "function") {
-        return synchronousRequestTransport();
+        return synchronousRequestTransport(httpProxy);
     }
 
     return {
@@ -113,7 +133,7 @@ export async function createHttpTransport() {
 }
 
 /// A browser worker, where `XMLHttpRequest` can be told to be synchronous.
-function synchronousRequestTransport() {
+function synchronousRequestTransport(httpProxy) {
     return {
         roundTrip(origin, request) {
             const { method, target, headers, body, chunked } = parseRequest(request);
@@ -124,7 +144,7 @@ function synchronousRequestTransport() {
             const call = new XMLHttpRequest();
 
             try {
-                call.open(method, origin + target, false);
+                call.open(method, route(httpProxy, origin + target), false);
                 call.responseType = "arraybuffer";
                 for (const [name, value] of headers) {
                     if (HEADERS_THE_BROWSER_OWNS.has(name.toLowerCase())) {
@@ -164,7 +184,7 @@ function synchronousRequestTransport() {
 ///
 /// The helper is started on the first request rather than with the engine, so a
 /// session that never makes one never pays for a thread.
-function helperThreadTransport({ Worker, MessageChannel, receiveMessageOnPort }) {
+function helperThreadTransport({ Worker, MessageChannel, receiveMessageOnPort }, httpProxy) {
     let helper;
     let channel;
     let signal;
@@ -202,7 +222,7 @@ function helperThreadTransport({ Worker, MessageChannel, receiveMessageOnPort })
             Atomics.store(signal, 0, 0);
             // `request` is a view straight into WebAssembly memory, which the helper
             // must not be handed: a later call can grow that memory and detach it.
-            channel.port1.postMessage({ origin, request: request.slice() });
+            channel.port1.postMessage({ origin, httpProxy, request: request.slice() });
 
             if (Atomics.wait(signal, 0, 0, HELPER_TIMEOUT) === "timed-out") {
                 return refusal(

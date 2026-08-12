@@ -124,6 +124,31 @@ describe("http, against a local server", () => {
         assert.match(result.error, /127\.0\.0\.1:1/);
     });
 
+    it("sends every request through a proxy when the host names one", async () => {
+        // The whole of the proxy hook. A browser cannot read a response from a site
+        // that does not permit it, but it can read one from a server that does — so a
+        // host may route requests through such a server. This project ships no proxy
+        // and this option is unset unless somebody sets it; see docs/http-proxy.md.
+        const engine = await loadNushell(undefined, { httpProxy: `${origin}/proxy?url=` });
+
+        // A site that does not exist, so a result can only mean the request was
+        // rerouted rather than attempted directly.
+        const result = engine.runCode(
+            "http get https://nowhere.invalid/data.json | get proxied",
+        );
+
+        assert.equal(result.ok, true, result.error);
+        assert.equal(result.output.trim(), "https://nowhere.invalid/data.json");
+    });
+
+    it("goes straight out when no proxy is named", async () => {
+        const engine = await loadNushell();
+        const result = engine.runCode(`http get ${origin}/greeting`);
+
+        assert.equal(result.ok, true, result.error);
+        assert.equal(result.output.trim(), "hello from the server");
+    });
+
     it("refuses --insecure and --unix-socket rather than ignoring them", async () => {
         const nushell = await loadNushell();
 

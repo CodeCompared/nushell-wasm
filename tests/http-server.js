@@ -68,6 +68,17 @@ const server = createServer((request, response) => {
         return;
     }
 
+    // Stands in for a CORS proxy. It does not forward anything — it reports the
+    // address it was handed, which is what a test of the routing needs to see. A real
+    // proxy would fetch that address and return the result; see docs/http-proxy.md.
+    if (path.startsWith("/proxy?url=")) {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+            JSON.stringify({ proxied: decodeURIComponent(path.slice("/proxy?url=".length)) }),
+        );
+        return;
+    }
+
     response.writeHead(404, { "content-type": "text/plain" });
     response.end("no such thing");
 });

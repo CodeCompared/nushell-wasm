@@ -107,13 +107,15 @@
                             terminal would.
                         </li>
                         <li>
-                            <strong>Most of the web.</strong> <code>http get</code> works,
-                            but a browser will not let this page read a response from
-                            another site unless that site says it may, with an
-                            <code>Access-Control-Allow-Origin</code> header.
-                            <code>api.github.com</code> does. Most sites do not, and
-                            nothing on this side can change that — it is the one place
-                            where what a terminal does and what this page does come apart.
+                            <strong>Most of the web, as this page is set up.</strong>
+                            <code>http get</code> works, but a browser will not let a page
+                            read a response from another site unless that site says it
+                            may, with an <code>Access-Control-Allow-Origin</code> header.
+                            <code>api.github.com</code> does; most sites do not. This is
+                            not a limit of the WebAssembly build — the engine would fetch
+                            anything. It could be lifted by routing requests through a
+                            proxy, and this page deliberately does not, so that everything
+                            it does happens in your browser and nowhere else.
                         </li>
                         <li>
                             <strong>Threads.</strong> <code>par-each</code> cannot build a

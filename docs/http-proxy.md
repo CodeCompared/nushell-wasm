@@ -76,24 +76,77 @@ Two things are true about it that are worth deciding on deliberately:
    the proxy rather than from the reader, so anything keyed on the caller's address,
    cookies or credentials behaves differently — and `http get http://localhost:3000`
    becomes impossible rather than merely blocked.
-2. **An unrestricted proxy is an open relay.** This is the real cost, and it is
-   operational rather than philosophical: a public URL that fetches arbitrary URLs
-   gets found by scanners and used for things you did not intend.
-
-The second one has a wrinkle specific to a demo page. An allowlist of permitted
-destinations is what makes a proxy safe — but a page that invites strangers to type
-any URL they like cannot have one, or the feature does not work. So the two useful
-positions are quite far apart:
-
-* **A proxy for a known set of URLs** (CodeCompared's cheatsheet rows, say) is easy
-  and safe, because the allowlist writes itself.
-* **A proxy for the demo page** means running something closer to an open relay, with
-  rate limits and private-address blocking instead of an allowlist. That is a real
-  thing people operate successfully — it is a choice about appetite, not a technical
-  barrier.
+2. **An unrestricted proxy is an open relay** — but "unrestricted" is doing all the
+   work in that sentence, and the restrictions available are stronger than they first
+   appear. See the next section, which walks through them honestly rather than
+   waving at the risk.
 
 **Build the hook either way**: it is small, it is inert by default, and it is what
-makes both positions available without deciding between them now.
+makes every position below available without deciding between them now.
+
+---
+
+How much of the risk the obvious defenses actually remove
+---------------------------------------------------------
+
+An earlier draft of this document called a demo-page proxy "close to an open relay".
+That was overstated, and worth correcting properly, because the two most obvious
+defenses are more effective than that phrasing suggests.
+
+### Checking `Origin` stops other people's *pages*
+
+Browsers attach an `Origin` header to cross-origin requests and **a page cannot
+change it** — it is one of the headers `runtime/http.js` lists as owned by the
+browser, for exactly this reason. So a proxy that refuses anything without
+`Origin: https://codecompared.to` cannot be used by some other website's JavaScript.
+That removes the entire class of "someone embeds your proxy in their page".
+
+What it does not stop is a script. `curl -H 'Origin: https://codecompared.to'` sets it
+freely, because curl is not a browser and nothing obliges it to tell the truth. So
+`Origin` is a strong lock against browsers and no lock at all against a determined
+person with a terminal.
+
+That is still worth having. Nearly all incidental abuse is drive-by: scanners find an
+open URL and use it. They do not usually guess which `Origin` a proxy wants.
+
+### Allowing only GET removes most of the rest
+
+Restricting to `GET` — no POST, PUT, DELETE, no request bodies forwarded — takes away
+the ability to *write* anything through the proxy. What remains is fetching, which is
+a much smaller problem than fetching-and-submitting.
+
+### So what is the real residual risk?
+
+Four things, in the order they are likely to actually happen:
+
+1. **Bandwidth and cost.** Someone discovers the proxy and pulls large files through
+   it. Bounded by a response size cap and a per-address rate limit; on Cloudflare the
+   free tier's request ceiling is itself a backstop.
+2. **Laundering.** Someone uses the proxy to hide where their requests come from while
+   scraping or probing a third party. The complaint arrives at *your* domain, and the
+   consequence is reputational — your address gets blocked, or your host asks
+   questions. Rate limits shrink this but do not remove it.
+3. **Reaching things that are not public.** A proxy that resolves and fetches whatever
+   it is given can be pointed at addresses only it can reach. On a self-hosted proxy
+   that means your internal network; on Cloudflare Workers there is no internal
+   network to reach, which genuinely lowers this risk rather than merely mitigating
+   it. Blocking private address ranges after resolution closes what remains.
+4. **Serving unpleasant content from your domain.** Anything fetched appears to come
+   from your origin. A `Content-Disposition: attachment` and a strict
+   `Content-Security-Policy` on the response stop it being *executed* as your site.
+
+None of that is theoretical, and none of it is unmanageable. The honest summary is:
+**with `Origin` checking, GET only, private ranges blocked, and size and rate caps, a
+demo-page proxy is a normal thing to operate, not a reckless one.** The remaining
+question is whether you want to operate anything at all — which is a real question,
+because a server is a commitment that does not end.
+
+### And the easy case is genuinely easy
+
+For a fixed set of URLs — CodeCompared's cheatsheet rows — none of the above applies.
+The proxy allowlists five hosts, refuses everything else, and there is no residual
+risk to weigh. If that is the goal, it is a small piece of work with no ongoing
+judgment attached.
 
 ---
 
@@ -173,16 +226,16 @@ answer and it is a small piece of work.
 
 ### 3. A proxy for the demo page
 
-Harder, because the demo page is a box that strangers type arbitrary URLs into. There
-is no allowlist to write, so the protection has to come from limits rather than from
-a list: block private address ranges, cap size and rate, strip credentials, refuse
-redirects to anywhere newly disallowed. The next section is that checklist.
+Harder, because the demo page is a box strangers type arbitrary URLs into, so there is
+no allowlist to write. The protection comes from the layers above instead: require the
+page's own `Origin`, allow only GET, block private address ranges after resolving,
+cap size and rate, strip credentials, re-check every redirect hop.
 
 This is a real thing people run — every public CORS proxy is this — and Cloudflare's
-own rate limiting does a good part of it without code. It is a question of appetite
-for operating something, not a technical barrier. What should be decided deliberately
-is that the page would then be sending every URL a reader types to a server, and the
-page should say so plainly, because that is a fact readers would want.
+rate limiting supplies a good part of it without code. What should be decided
+deliberately is that the page would then be sending every URL a reader types to a
+server, and the page should say so, because that is a fact readers would want and
+cannot discover for themselves.
 
 ### 4. A CORS proxy someone else runs
 
@@ -199,9 +252,18 @@ If a proxy is run anyway, here is how not to get burned
 Assume it will be found. A URL that fetches arbitrary URLs is discovered by scanners
 within days of being linked from a public page.
 
-**Allowlist the destinations.** Not a blocklist — an allowlist of exact hosts. This
-is the single control that turns an open relay into a feature. Everything below is a
-second line of defense for when the allowlist is wider than it should be.
+**Allowlist the destinations, if the set is known.** Not a blocklist — an allowlist of
+exact hosts. Where it is possible it is the single control that settles the question
+outright. Where it is not, as on the demo page, the rest of this list is what stands
+in for it.
+
+**Require the `Origin` header you expect.** A browser sets it and a page cannot forge
+it, so this shuts out every other website's JavaScript. It does not shut out `curl`,
+which can send whatever it likes — but scanners looking for open proxies do not
+generally guess the right one.
+
+**Allow only GET.** No bodies forwarded, nothing written through the proxy. Most of
+what makes an open proxy dangerous needs a verb this removes.
 
 **Refuse private address space, after resolving.** Block `localhost`, `127.0.0.0/8`,
 `10/8`, `172.16/12`, `192.168/16`, `169.254/16` (cloud metadata lives at
@@ -255,7 +317,10 @@ Verdict
 -------
 
 **Build the hook.** It is ten lines, it changes nothing until it is pointed at
-something, and every other option needs it first. There is no reason to defer it.
+something, and every other option needs it first. **Built 2026-08-12** —
+`createNushell` and `createNushellWorker` both take `httpProxy`, and
+`tests/http.test.js` proves a request routes through it and that nothing changes when
+it is absent.
 
 **Then it is two separate decisions, not one:**
 

@@ -106,9 +106,9 @@ export const GROUPS = [
             "Nushell's own http commands, driving the same ureq a terminal drives. " +
             "What is missing in a browser is the socket underneath it, so the page " +
             "hands the finished request to the browser and replays the answer back. " +
-            "These need a live connection, and they only work against hosts that allow " +
-            "a page to read them — api.github.com does; most do not, and no amount of " +
-            "care on this side changes that.",
+            "These need a live connection, and they only reach hosts that allow a page " +
+            "to read them — api.github.com does; most do not. A proxy would lift that, " +
+            "and this page chooses not to run one.",
         needsNetwork: true,
         examples: [
             // The one that sells it: a remote API treated as a spreadsheet.

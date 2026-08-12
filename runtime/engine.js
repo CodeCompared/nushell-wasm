@@ -111,6 +111,13 @@ function installFileTimes() {
 /// comes from running the comparison. If you have one, check `ls` against a directory
 /// with a few files in it before trusting this line.
 ///
+/// Reporting `0` on Windows is not this build giving up — it is what a terminal there
+/// shows, and `ls.rs` is explicit about why: without `--du` the column is `md.len()`,
+/// "the directory metadata size", straight from the platform. Nushell's own answer to
+/// wanting a real number is **`ls --du`**, which walks the tree and adds the contents
+/// up. That works here and agrees with a terminal exactly — 150 B against 128 B for
+/// the same directory on this machine — on every platform, Windows included.
+///
 /// Hidden entries count. A directory holding two visible and two hidden children
 /// reports 192 on APFS, which is `64 + 32 × 4`, not `64 + 32 × 2`.
 function directorySize(entries) {
@@ -157,19 +164,32 @@ function currentTime() {
 ///
 /// Keys are names; a string or Uint8Array value is a file, a nested object is a
 /// directory. `{ "notes.md": "hello", src: { "main.nu": "…" } }`
-function buildDirectory(entries) {
+///
+/// Every node is stamped with `seededAt`, which is the moment this engine was built.
+/// That has to be passed in rather than read here, because the seed files did not
+/// exist before the engine did, and `ls` should say `now` about them whether the page
+/// has been open for a second or for an hour. Stamping them when this *module* was
+/// first imported — which is what used to happen — meant a long-lived page, or a
+/// second engine made later in a test run, reported files as minutes old that a
+/// terminal would call new.
+function buildDirectory(entries, seededAt) {
     const contents = new Map();
 
     for (const [name, value] of Object.entries(entries)) {
+        let node;
         if (value === null || typeof value === "object" && !(value instanceof Uint8Array)) {
-            contents.set(name, buildDirectory(value ?? {}));
+            node = buildDirectory(value ?? {}, seededAt);
         } else {
             const bytes = typeof value === "string" ? encoder.encode(value) : value;
-            contents.set(name, new File(bytes));
+            node = new File(bytes);
         }
+        node.modified = seededAt;
+        contents.set(name, node);
     }
 
-    return new Directory(contents);
+    const directory = new Directory(contents);
+    directory.modified = seededAt;
+    return directory;
 }
 
 /// Walks a slash-separated path from the filesystem root.
@@ -290,10 +310,15 @@ export async function createEngine({
     files = {},
     environment = {},
     color = false,
+    httpProxy = undefined,
     onDiagnostic = (text) => console.error("[nushell-wasm]", text),
 } = {}) {
-    const home = buildDirectory(files);
-    const root = new Directory(new Map([["home", new Directory(new Map([["user", home]]))]]));
+    const seededAt = currentTime();
+    const home = buildDirectory(files, seededAt);
+    const user = new Directory(new Map([["user", home]]));
+    const root = new Directory(new Map([["home", user]]));
+    user.modified = seededAt;
+    root.modified = seededAt;
 
     const variables = {
         HOME: HOME_DIRECTORY,
@@ -316,7 +341,7 @@ export async function createEngine({
     );
 
     const module = await compile(wasm);
-    const http = buildHttpImport(await createHttpTransport());
+    const http = buildHttpImport(await createHttpTransport({ httpProxy }));
     const instance = await WebAssembly.instantiate(module, {
         wasi_snapshot_preview1: wasi.wasiImport,
         // The one import namespace that is not WASI. `http get` and its siblings are
