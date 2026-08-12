@@ -53,6 +53,21 @@ command.
 external call — which broke `use std/assert`, because std's own `@example` attributes
 parse as external calls.
 
+That stub no longer answers every unresolved name with the subprocess paragraph. It
+first asks Nushell the same question a terminal asks, so **`strlength` now prints
+"Command `strlength` not found. Did you mean `length`?", byte for byte what a terminal
+prints**, and `sqrt 4` points at `math sqrt`. Only a name the search has nothing to say
+about is treated as a call out to a program. The search is Nushell's own — the patch
+lifts `command_not_found` out of the `os`-gated module it shares with the subprocess
+launcher — so there is nothing here reimplementing it.
+
+One case is told apart deliberately: if the name is *already* a command in this shell,
+only the caret that forces external dispatch could have sent it here, so `^echo hello`
+gets the subprocess explanation rather than Nushell's own confusing answer for that
+case ("Command `echo` not found. Did you mean `echo`?"). `^grep` and a mistyped `grep`
+remain indistinguishable — the caret leaves no trace in the call, which `ast` confirms —
+and there the suggestion wins.
+
 ### Retargeting alone was not enough
 
 `nu-command`'s `os` feature is one lump. Measured, not assumed — `cargo check --target
@@ -63,7 +78,7 @@ wasm32-wasip1` over every dependency it pulls in:
 | crossterm, os_pipe, `open`, notify-debouncer-full, fd-lock (reedline), uu_whoami | uu_cp, uu_mkdir, uu_mktemp, uu_mv, uu_touch, uucore, filetime, which, nix |
 
 So the filesystem commands were never the problem; they were bundled with a terminal and
-a subprocess launcher that are. `patches/nu-command-0.114.1-filesystem-feature.patch`
+a subprocess launcher that are. `patches/nu-command-0.114.1-browser.patch`
 splits a `filesystem` feature back out of `os`, and `scripts/vendor-nu-command.sh`
 rebuilds `vendor/nu-command` from the crates.io source plus that patch.
 `[patch.crates-io]` in `Cargo.toml` points at it. **`vendor/` is generated and

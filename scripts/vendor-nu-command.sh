@@ -19,7 +19,7 @@ checksum=25da74df2092a7081af7c2b0d7bd2614f82b56f842345d10f08b01f8fd10b7b4
 
 project_directory=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 vendor_directory="$project_directory/vendor/nu-command"
-patch_file="$project_directory/patches/nu-command-$version-filesystem-feature.patch"
+patch_file="$project_directory/patches/nu-command-$version-browser.patch"
 
 find_registry_source() {
     for candidate in "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/"nu-command-$version"; do

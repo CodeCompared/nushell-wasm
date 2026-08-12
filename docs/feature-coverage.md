@@ -78,11 +78,14 @@ Things worth doing next, in order
    With real error rendering it now says "Failed to spawn thread for job /
    Unsupported", pointing at the command — which is honest and clear, and better
    than the command being mysteriously absent.
-3. **Improve the `run-external` message for typos.** `strlength` currently reports
-   "External commands are not available in the browser"; the local `nu` says
-   "Command `strlength` not found. Did you mean `length`?", which is far more useful
-   and is the common case. A did-you-mean against the registered commands would fix
-   the common case without pretending externals exist.
+3. ~~**Improve the `run-external` message for typos.**~~ **Done, 2026-08-12.**
+   `strlength` now reports "Command `strlength` not found. Did you mean `length`?" —
+   byte for byte what a terminal reports, and three of these are in
+   `tests/errors.test.js` proving it. The suggestion is Nushell's own: the patch
+   lifts `command_not_found` out of the `os`-gated module it shares with the
+   subprocess launcher, and splits off the branch that gives up, so the stub can
+   tell "I know what you meant" from "this really was a call to another program"
+   and answer each differently. See the second half of the patch header.
 4. ~~**SQLite**, if the C build cooperates.~~ **Done, 2026-08-02.** See below.
 5. **`http get`**, if the demos are worth the cost. See the other document.
 

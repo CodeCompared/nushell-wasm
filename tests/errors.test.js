@@ -40,6 +40,14 @@ const IDENTICAL = [
     "{a: 1} | get b",
     "let x = 1; $x = 2",
     "[1 2] | first 1 2 3",
+    // A mistyped command name. These reach the stub `run-external`, which used to
+    // answer every one of them with a paragraph about subprocesses; they now go
+    // through Nushell's own search and come back with its own words. The three are
+    // the three branches of that search: a fuzzy match, a command that lives in a
+    // module, and a name that matches another command's search terms.
+    "strlength",
+    "sqrt 4",
+    "'1' | fromjson",
 ];
 
 describe("error reports", () => {
