@@ -101,8 +101,15 @@ function installFileTimes() {
 ///   * **ext4** allocates a block and reports the block, which is 4096 until the
 ///     directory outgrows it. Sizes above that step by 4096 rather than smoothly, so
 ///     this is right for anything a page is going to hold and approximate beyond.
-///   * **NTFS** keeps the index elsewhere and reports nothing, so Windows says `0` —
-///     which is what this build already said, everywhere, by accident.
+///   * **NTFS** stores a directory's contents in an index attribute rather than in
+///     the file itself, so the size field the API reports for a directory is zero.
+///     Windows therefore says `0` — which is what this build already said,
+///     everywhere, by accident.
+///
+/// 🚨 The Windows value is the one thing here that is reasoned rather than measured,
+/// because there was no Windows machine to measure on. Everything else in this file
+/// comes from running the comparison. If you have one, check `ls` against a directory
+/// with a few files in it before trusting this line.
 ///
 /// Hidden entries count. A directory holding two visible and two hidden children
 /// reports 192 on APFS, which is `64 + 32 × 4`, not `64 + 32 × 2`.

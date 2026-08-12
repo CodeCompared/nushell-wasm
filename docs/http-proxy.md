@@ -5,24 +5,95 @@ Getting past CORS, and what it costs to do it safely
 today against hosts that allow a page to read them, and fails against the rest; this
 is the record of what could be done about that and what each answer would cost.*
 
+First, what a proxy is here
+---------------------------
+
+Plain version, because the rest of this document is useless without it.
+
+A browser refuses to let this page read a response from `example.com` unless
+`example.com` sends a header saying it may. `example.com` will not, and cannot be
+made to.
+
+**A server, though, has no such restriction.** Servers talk to each other freely; CORS
+is a rule browsers impose on pages, not a rule of the internet. So instead of asking
+the browser to fetch `example.com` — which it will do but not let us read — we ask it
+to fetch *our own server*, handing over the address we actually want:
+
+```
+     page                    the proxy                  example.com
+      |                          |                           |
+      |-- GET /?url=example.com -->                          |
+      |                          |--- GET example.com ------->|
+      |                          |<-- the response -----------|
+      |<-- the response, plus    |                           |
+      |    Access-Control-       |                           |
+      |    Allow-Origin: *       |                           |
+```
+
+The browser is satisfied, because the response it is being asked to read comes from a
+server that has explicitly permitted it. That intermediary is **the proxy**. It is a
+real server somebody has to run.
+
+### The proxy and the hook are two different things
+
+This distinction runs through the whole document, so it is worth being blunt:
+
+|               | what it is                                                                              | who builds it | who runs it                                         |
+| ------------- | --------------------------------------------------------------------------------------- | ------------- | --------------------------------------------------- |
+| **the hook**  | ten lines in `runtime/http.js` that send the request to a proxy instead of straight out | this project  | nobody — it is code                                 |
+| **the proxy** | a deployed server that forwards requests and adds the header                            | anybody       | somebody, forever, and it costs money and attention |
+
+The hook is inert until it is pointed at something. Building it commits this project
+to nothing; running a proxy is an ongoing obligation.
+
+### And a warning about the word "worker"
+
+Three unrelated things in this project are called workers. They are not related and
+confusing them makes this document unreadable:
+
+* **Web Worker** — a background thread inside the browser tab. This is where the
+  Nushell engine runs, and what `createNushellWorker` creates. It is not a server and
+  has nothing to do with Cloudflare.
+* **Node worker thread** — the same idea in Node, used by `runtime/fetch-worker.js`
+  and the test server.
+* **Cloudflare Worker** — a program that runs on Cloudflare's servers. This is one
+  candidate for *hosting the proxy*, alongside a small Node service, Deno Deploy, or
+  nginx with three lines of configuration.
+
+When this document says a proxy could be "a Cloudflare Worker", it means the third
+one. `createNushellWorker({ httpProxy })` is the first one, being told where the third
+one lives.
+
+---
+
 The short version
 -----------------
 
-A proxy would work. It is not difficult to build and it would make `http get` reach
-any site on the internet. The reasons to be careful are not technical:
+A proxy would work, it is not difficult, and it would let `http get` reach any site.
+Two things are true about it that are worth deciding on deliberately:
 
-1. The demo page's masthead says **"Nothing is sent anywhere."** A proxy makes that
-   false for every `http get`.
-2. It does not close the gap so much as move it. Requests would arrive at the target
-   from the proxy, not from the reader, which changes what the target sees and what
-   it sends back.
-3. **An unrestricted proxy is an open relay**, and running one attached to a public
-   demo page is asking for it to be used for something else.
+1. **It does not close the gap so much as move it.** Requests reach the target from
+   the proxy rather than from the reader, so anything keyed on the caller's address,
+   cookies or credentials behaves differently — and `http get http://localhost:3000`
+   becomes impossible rather than merely blocked.
+2. **An unrestricted proxy is an open relay.** This is the real cost, and it is
+   operational rather than philosophical: a public URL that fetches arbitrary URLs
+   gets found by scanners and used for things you did not intend.
 
-So the recommendation is: **build the hook, do not run the proxy.** Make it something
-a host opts into and configures, keep the demo page direct and truthful, and let a
-consumer with a known set of URLs — CodeCompared is exactly that — point it at a
-proxy that only allows those.
+The second one has a wrinkle specific to a demo page. An allowlist of permitted
+destinations is what makes a proxy safe — but a page that invites strangers to type
+any URL they like cannot have one, or the feature does not work. So the two useful
+positions are quite far apart:
+
+* **A proxy for a known set of URLs** (CodeCompared's cheatsheet rows, say) is easy
+  and safe, because the allowlist writes itself.
+* **A proxy for the demo page** means running something closer to an open relay, with
+  rate limits and private-address blocking instead of an allowlist. That is a real
+  thing people operate successfully — it is a choice about appetite, not a technical
+  barrier.
+
+**Build the hook either way**: it is small, it is inert by default, and it is what
+makes both positions available without deciding between them now.
 
 ---
 
@@ -58,7 +129,7 @@ elsewhere, and the page says so where it shows it.
 This is the status quo and it is a defensible permanent answer. Everything below is
 about whether reaching further is worth what it costs.
 
-### 1. A host-supplied proxy hook — the recommendation
+### 1. The hook, with no proxy behind it yet
 
 The runtime already builds the URL it fetches. Adding one option:
 
@@ -69,32 +140,56 @@ createNushellWorker({
 })
 ```
 
-turns `http get https://example.com/data.json` into a request to the proxy with the
-target URL as a parameter. About ten lines in `runtime/http.js`, and it changes
-nothing when the option is absent.
+Concretely, this is the whole change in `runtime/http.js`. Today it builds:
 
-What makes this the right shape is what it does *not* decide. This project ships no
-proxy and makes no promise about one. The demo page does not set the option, so its
-masthead stays true. A consumer that wants the capability supplies its own endpoint
-and owns the safety question — and a consumer like CodeCompared, whose cheatsheet
-rows use a small fixed set of URLs, can answer that question with a five-entry
-allowlist.
+```js
+const address = origin + target;          // https://example.com/data.json
+```
 
-### 2. A proxy this project runs, on Cloudflare Workers
+With the option set it builds:
 
-Technically a page of code: read the target URL, refuse anything not allowed, forward
-the request, copy the response back with `Access-Control-Allow-Origin`.
+```js
+const address = httpProxy
+    ? httpProxy + encodeURIComponent(origin + target)
+    : origin + target;
+```
 
-Everything hard about it is in "refuse anything not allowed" — see the next section.
-The verdict is that this is only reasonable with an allowlist, and an allowlist is
-only maintainable when the set of URLs is known in advance, which for a page that
-invites strangers to type arbitrary snippets it is not.
+That is it. Ten lines with the plumbing to carry the option through the worker, and
+byte-identical behavior when the option is absent.
 
-### 3. A CORS proxy someone else runs
+What makes this worth building on its own is that it decides nothing. It is the piece
+that has to exist before *any* of the positions below are available, and it costs
+nothing to leave unpointed.
 
-`corsproxy.io`, `allorigins.win` and the like. Do not. Every request a reader makes,
-including anything they typed, would go to a third party with no relationship to this
-project and no stated retention policy. The page promises the opposite of that.
+### 2. A proxy for a known, fixed set of URLs
+
+The easy and safe case. CodeCompared is exactly this: its cheatsheet rows use a
+handful of URLs that are decided when the page is written, so the proxy can refuse
+everything else outright. An allowlist of five hosts is not a security posture that
+needs maintaining — it is a constant.
+
+If the goal is "the `http get` rows on the comparison pages work", this is the whole
+answer and it is a small piece of work.
+
+### 3. A proxy for the demo page
+
+Harder, because the demo page is a box that strangers type arbitrary URLs into. There
+is no allowlist to write, so the protection has to come from limits rather than from
+a list: block private address ranges, cap size and rate, strip credentials, refuse
+redirects to anywhere newly disallowed. The next section is that checklist.
+
+This is a real thing people run — every public CORS proxy is this — and Cloudflare's
+own rate limiting does a good part of it without code. It is a question of appetite
+for operating something, not a technical barrier. What should be decided deliberately
+is that the page would then be sending every URL a reader types to a server, and the
+page should say so plainly, because that is a fact readers would want.
+
+### 4. A CORS proxy someone else runs
+
+`corsproxy.io`, `allorigins.win` and the like. The objection here is not squeamish:
+every request a reader makes, including whatever they typed, goes to a third party
+with no relationship to this project, no stated retention policy, and no reason to
+still be there next year. If a proxy is worth having it is worth controlling.
 
 ---
 
@@ -130,10 +225,9 @@ minute. Cloudflare's rate limiting does the last one without code.
 reader types. The most defensible position is to log counts and error rates and never
 the URLs themselves, and to say so.
 
-**Say it on the page.** If the demo page ever routes through a proxy, the masthead
-has to stop claiming nothing is sent anywhere, and the network section has to name
-where requests go. That is not a legal formality — it is the same standard the rest of
-this project holds itself to about what is real and what is simulated.
+**Say it on the page.** Not because the current wording has to be defended — it is a
+sentence and it can be rewritten — but because "where does what I type go" is a fact a
+reader would want and cannot discover for themselves.
 
 ---
 
@@ -151,19 +245,30 @@ not:
 * **Authentication does not survive.** Anything using cookies or a bearer token the
   reader holds cannot be forwarded without the proxy holding credentials, which it
   must not.
-* **It is a server.** The whole claim of this build is that a real Nushell runs with
-  nothing behind it. A proxy is a thing to operate, pay for, and keep from being
-  abused, forever.
+* **It is a server.** Something to deploy, pay for, monitor and keep from being
+  abused, for as long as the page exists. That is the honest cost, and it is an
+  ongoing one rather than a one-off.
 
 ---
 
 Verdict
 -------
 
-Build **option 1**, the host-supplied hook, whenever there is a consumer that wants
-it. It is small, it is honest, and it puts the safety decision with the party that
-has the information to make it.
+**Build the hook.** It is ten lines, it changes nothing until it is pointed at
+something, and every other option needs it first. There is no reason to defer it.
 
-Do not run a public proxy for the demo page. The page is better served by working
-honestly against the hosts that permit it and saying plainly why the others fail —
-which is what it does now.
+**Then it is two separate decisions, not one:**
+
+*For CodeCompared's `http get` rows* — worth doing, and easy. The set of URLs is
+fixed, so the proxy allowlists them and there is no open-relay problem to solve. This
+is the case where a proxy is straightforwardly a good idea.
+
+*For the demo page* — a genuine judgment call, and it belongs to whoever will operate
+the thing. The capability is real and readers would use it. The cost is a server that
+fetches arbitrary URLs for strangers, which needs the whole checklist above and then
+needs watching. If the appetite is there it is perfectly buildable; if it is not, the
+page works honestly against the many hosts that do permit it and says why the others
+fail.
+
+What should not decide it is the current wording of the page. That is editable.
+

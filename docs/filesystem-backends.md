@@ -6,6 +6,48 @@ record of what each option would take, so the decision does not have to be
 re-derived — the same service `threads.md` and `http-over-fetch.md` were written to
 do.*
 
+First, what these actually are
+------------------------------
+
+Three different things get called "a filesystem in the browser" and they are not
+variations on each other. The differences are what the whole choice turns on.
+
+**The in-memory tree — what this build has today.** A JavaScript object holding names
+and byte arrays. It is invented at startup from the `files` argument, it exists only
+in the tab's memory, and closing or reloading the page destroys it. Nothing on the
+reader's computer is involved at any point.
+
+**OPFS — the Origin Private File System.** A real, durable filesystem that the browser
+gives to a *site*. Files written to it survive reload, survive closing the tab, and
+survive restarting the browser. What it is *not* is the reader's disk:
+
+* It is **private to the origin**. `nushell-wasm.example` gets its own, and no other
+  site can see it. Equally, this page cannot see anything the reader already has.
+* It is **invisible to the reader**. It does not appear in Finder or Explorer. There
+  is no path they can `cd` to from a terminal. It exists only through the browser.
+* It is **large but not unlimited** — the browser's storage quota for that origin,
+  usually a share of free disk, typically gigabytes.
+* It **can be wiped**: by the reader clearing site data, or by the browser reclaiming
+  space, unless the page has asked for and been granted persistent storage.
+
+So OPFS is a third category, not one of the other two: **durable, and still a
+sandbox.** "Persistent" in this document always means OPFS, and never means the
+reader's own files.
+
+**The File System Access API — the reader's actual disk.** `showDirectoryPicker()`
+opens the operating system's folder chooser. Whatever the reader picks, the page can
+then read and write for real: their `~/projects/thing`, visible in Finder, editable by
+their editor, backed up by their backups. This is the only one of the three that
+touches their machine, and it only ever reaches the folder they deliberately chose.
+
+|                    | survives reload | reader's own files | visible in Finder | works in      |
+| ------------------ | --------------- | ------------------ | ----------------- | ------------- |
+| in-memory (today)  | no              | no                 | no                | everywhere    |
+| OPFS               | yes             | no                 | no                | everywhere    |
+| File System Access | yes             | **yes**            | **yes**           | Chromium only |
+
+---
+
 The short version
 -----------------
 
