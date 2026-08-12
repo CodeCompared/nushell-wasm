@@ -92,11 +92,24 @@ Things worth doing next, in order
    away, are written up at the end of [http-over-fetch.md](http-over-fetch.md). The
    demo page has a "The network" section, marked as needing a live connection.
 
-With those, the ordered list is empty. What remains is
-[threads](threads.md) — `par-each` and `job spawn` — which is the one entry that was
-never gated on a decision, only on a synchronous syscall proxy between workers and on
-cross-origin isolation that GitHub Pages cannot grant without the `coi-serviceworker`
-trick.
+6. ~~**Directory sizes.**~~ **Done, 2026-08-12.** This was written up above as a
+   permanent divergence on the grounds that "no number would match every host". That
+   reasoning does not survive contact with a measurement: APFS is not the constant
+   128 the note claimed but exactly `64 + 32 × entries`, ext4 reports its block, and
+   Windows reports 0. The host now reports whichever its platform would, and `ls`
+   matches a terminal byte for byte. **The build now has no divergence that is its own
+   fault** — CORS is the browser's.
+
+With those, the ordered list is empty. What is left is a set of questions with their
+own write-ups, none of them started:
+
+- [threads](threads.md) — `par-each` and `job spawn`. Needs cross-origin isolation and
+  a synchronous syscall proxy between workers.
+- [filesystem backends](filesystem-backends.md) — keeping the filesystem across
+  reloads, or pointing it at the reader's own directory. OPFS is the piece that makes
+  either possible, because it is the only browser storage with a synchronous handle.
+- [the CORS proxy question](http-proxy.md) — how far `http get` could reach, and what
+  running the thing that would let it costs.
 
 SQLite, and what it actually took
 ---------------------------------

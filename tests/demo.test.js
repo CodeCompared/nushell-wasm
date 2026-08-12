@@ -20,13 +20,16 @@ const available = localNushellVersion() !== null;
 
 /// Examples whose output cannot match, with the reason.
 ///
-/// A directory's size is whatever the host filesystem says it is — 128 bytes on
-/// APFS, 4096 on ext4, and 0 in an in-memory filesystem that has no blocks to
-/// count. There is no number the browser could report that would match every
-/// machine, so these are held to "both engines run it" instead.
-const DIVERGES = new Map([
-    ["ls", "a directory's size comes from the host filesystem"],
-]);
+/// Empty, and worth keeping so that the next divergence has somewhere to be written
+/// down with its reason rather than being quietly excluded.
+///
+/// `ls` used to be here. A directory's size comes from the host filesystem, and an
+/// in-memory one has no blocks to count, so this build reported `0 B` and the two
+/// engines could not agree. That was read as "no number would match every machine",
+/// which is true and was the wrong conclusion: picking nothing matches *nowhere*.
+/// The host now reports what the reader's own platform would — see `directorySize`
+/// in runtime/engine.js — and `ls` is held to the same standard as everything else.
+const DIVERGES = new Map();
 
 const EXAMPLES = [
     { group: "playground", label: "the playground snippet", source: PLAYGROUND },

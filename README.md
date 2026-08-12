@@ -161,8 +161,9 @@ What a browser still cannot do
   `api.github.com` does; most do not. This is the one place where running a snippet
   locally does not predict the browser, and nothing on this side can change it. On a
   page's main thread the commands do not work at all — use `createNushellWorker`.
-* **Directory sizes** — `ls` reports `0 B` for a directory; an in-memory filesystem
-  has no blocks to count. Every other column matches a terminal.
+* **Your own files** — the virtual filesystem lasts for the lifetime of the page.
+  Nothing on your machine is readable, and nothing you write survives a reload. Both
+  could change; see [docs/filesystem-backends.md](docs/filesystem-backends.md).
 * **`$nu`** — populating it reaches for `std::process::id()`, which traps. The
   visible consequence is that bare `use std` fails while `use std/assert` works.
 

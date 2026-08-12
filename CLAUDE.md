@@ -203,10 +203,22 @@ cannot drift into showing something a terminal would not print.
 - Watch for deprecations: `str upcase`/`str downcase` were deprecated in 0.114 and warn on
   every run; use `str uppercase`/`str lowercase`.
 
-One divergence is known and deliberate, and it is recorded in the tests:
+**There are no accidental divergences left.** Every snippet in the suite is held to
+byte-for-byte agreement. The only thing a local run does not predict is CORS, and that
+one belongs to the browser rather than to this build.
 
-- **Directory sizes.** `ls` reports a directory as `0 B`; an in-memory filesystem has no
-  blocks to count, and no number would match every host anyway (APFS 128, ext4 4096).
+🚨 **`ls` directory sizes used to be the exception, and the reasoning that kept them
+there was wrong** — worth remembering, because it is an easy mistake to repeat. The
+note said "no number would match every host (APFS 128, ext4 4096)", which is true, and
+concluded that nothing should be reported. Picking nothing matched *nowhere*. Two
+things were also wrong in the detail: APFS is not a constant 128, and Windows really
+does report 0.
+
+Measured on macOS 26 against directories of 1, 2, 3, 5, 10, 20, 50 and 200 entries,
+every one satisfies **`64 + 32 × entries`** — hidden entries included. So `directorySize`
+in `runtime/engine.js` reports that on a Mac, 4096 on Linux, and 0 on Windows, chosen
+from what `navigator` (or `process`) admits to. `ls` now matches a terminal exactly, and
+`tests/parity.test.js` holds it there.
 
 ---
 

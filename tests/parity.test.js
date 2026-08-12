@@ -112,6 +112,16 @@ const SNIPPETS = {
         "ls | get name | sort",
         "ls | where type == file | select name size",
         "ls | where type == dir | get name",
+        // The size of a directory, which this build reported as `0 B` until
+        // 2026-08-12 because an in-memory filesystem has no blocks to count. The host
+        // now reports what the reader's own platform would, so these are held to the
+        // same byte-for-byte standard as everything else. The last two matter most:
+        // one directory whose entry count changes under the test, and one that is
+        // empty, which is the boundary the formula is anchored at.
+        "ls | where type == dir | get size",
+        "ls logs | length",
+        "mkdir counted; touch counted/a counted/b counted/c; ls | where name == counted | get size.0",
+        "mkdir hollow; ls | where name == hollow | get size.0",
         "open readme.md",
         "open readme.md --raw",
         "open servers.csv | where cpu > 3 | get name",
