@@ -121,5 +121,58 @@ fi
 
 gzip -9 -c dist/nushell.wasm > dist/nushell.wasm.gz
 
+# The two halves, stamped with one identity.
+#
+# A consumer vendors `dist/nushell.wasm` and all of `runtime/`, and those are one
+# artifact even though they live in two places: the module imports a `nushell`
+# namespace that only this runtime supplies, so a mismatched pair fails to
+# instantiate with `Import #0 module="nushell": module is not an object or function`.
+# That has happened, downstream, to every example on a site at once.
+#
+# Nothing in either half recorded which build it came from, so the only way to find
+# out was to run something. This writes the answer down: the commit, whether the tree
+# had uncommitted changes at the time, and a digest of each half. A consumer can then
+# assert its two copies belong together instead of trusting that they were taken in
+# the same breath.
+#
+# `runtime` is digested as the hash of a sorted list of "hash  path" lines, so it
+# changes when any file's contents change, when a file is added, and when one is
+# removed — none of which a hash of the concatenation alone would catch reliably.
+commit=$(git rev-parse HEAD 2> /dev/null || echo unknown)
+if git diff --quiet HEAD -- . 2> /dev/null; then
+    tree_state=clean
+else
+    tree_state=dirty
+fi
+
+runtime_digest=$(
+    find runtime -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256 | cut -d ' ' -f 1
+)
+
+cat > dist/VENDORED.json <<STAMP
+{
+  "commit": "$commit",
+  "tree": "$tree_state",
+  "built": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "wasm": {
+    "path": "dist/nushell.wasm",
+    "bytes": $(wc -c < dist/nushell.wasm | tr -d ' '),
+    "sha256": "$(shasum -a 256 dist/nushell.wasm | cut -d ' ' -f 1)"
+  },
+  "runtime": {
+    "path": "runtime/",
+    "files": $(find runtime -type f | wc -l | tr -d ' '),
+    "sha256": "$runtime_digest"
+  }
+}
+STAMP
+
 printf 'dist/nushell.wasm     %s bytes\n' "$(wc -c < dist/nushell.wasm | tr -d ' ')"
 printf 'dist/nushell.wasm.gz  %s bytes\n' "$(wc -c < dist/nushell.wasm.gz | tr -d ' ')"
+printf 'dist/VENDORED.json    %s (%s tree)\n' "$(echo "$commit" | cut -c1-7)" "$tree_state"
+
+if [ "$tree_state" = dirty ]; then
+    echo
+    echo "  the working tree had uncommitted changes, so this build belongs to no commit."
+    echo "  A consumer vendoring it cannot tell it from a release; commit first if that matters."
+fi

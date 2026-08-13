@@ -71,6 +71,35 @@ await nushell.reset();      // back to the seed files, without recompiling
 await nushell.terminate();
 ```
 
+### Vendoring the build
+
+`dist/nushell.wasm` and `runtime/` are **one artifact in two places**. The module
+imports a `nushell` namespace that only this runtime supplies, so a mismatched pair
+does not merely misbehave — it fails to instantiate, with
+`Import #0 module="nushell": module is not an object or function`.
+
+Every build therefore writes `dist/VENDORED.json` naming the commit both halves came
+from, whether the tree was clean at the time, and a digest of each:
+
+```json
+{
+  "commit": "e62a4fdff3038cd5b713ebb62fca3dc0ded44489",
+  "tree": "clean",
+  "wasm":    { "bytes": 14481382, "sha256": "2f67fc9a…" },
+  "runtime": { "files": 15,       "sha256": "3bec847c…" }
+}
+```
+
+Copy it alongside the two halves. To check a vendored copy still matches:
+
+```sh
+find runtime -type f | LC_ALL=C sort | xargs shasum -a 256 | shasum -a 256
+```
+
+`"tree": "dirty"` means the build came from a working tree with uncommitted changes,
+so the commit names where it started rather than what it is. The build says so when
+it happens.
+
 ### If you instantiate the module yourself
 
 The module is not a pure WASI reactor. Besides `wasi_snapshot_preview1` it imports a
