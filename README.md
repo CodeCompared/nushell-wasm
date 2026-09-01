@@ -1,7 +1,7 @@
 nushell-wasm
 ============
 
-[Nushell](https://www.nushell.sh) 0.114.1 — the real engine crates, not a
+[Nushell](https://www.nushell.sh) 0.115.1 — the real engine crates, not a
 reimplementation — compiled to WebAssembly, so a browser tab evaluates Nushell with
 no server. **With a working filesystem:** `ls`, `open`, `save`, `cd`, `mkdir`, `cp`,
 `mv`, `rm`, `touch`, `glob`, `du` and `mktemp` all run against a virtual filesystem
@@ -172,7 +172,7 @@ boundary is three exported functions and a length-prefixed buffer, plus one impo
 Verifying
 ---------
 
-The browser build and the local `nu` are pinned to the same 0.114.1 on purpose, and
+The browser build and the local `nu` are pinned to the same 0.115.1 on purpose, and
 the test suite exploits that: 149 of the 197 tests run a snippet in both and compare
 byte for byte, filesystem and all. Every example on the demo page is one of them.
 

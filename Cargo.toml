@@ -10,19 +10,19 @@ license = "MIT OR Apache-2.0"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-nu-cmd-lang = { version = "0.114.1", default-features = false }
-nu-cmd-extra = { version = "0.114.1", default-features = false }
-nu-command = { version = "0.114.1", default-features = false, features = ["js", "rand", "filesystem", "http", "sqlite"] }
-nu-engine = { version = "0.114.1", default-features = false }
-nu-parser = { version = "0.114.1", default-features = false }
-nu-protocol = { version = "0.114.1", default-features = false }
-nu-utils = { version = "0.114.1", default-features = false }
+nu-cmd-lang = { version = "0.115.1", default-features = false }
+nu-cmd-extra = { version = "0.115.1", default-features = false }
+nu-command = { version = "0.115.1", default-features = false, features = ["js", "rand", "filesystem", "http", "sqlite"] }
+nu-engine = { version = "0.115.1", default-features = false }
+nu-parser = { version = "0.115.1", default-features = false }
+nu-protocol = { version = "0.115.1", default-features = false }
+nu-utils = { version = "0.115.1", default-features = false }
 # The standard library (`use std assert`, `use std/iter`, …). It is written in
 # Nushell itself and parsed at startup, so it costs a little load time — but
 # without it `use std` is a ModuleNotFound error in the browser while working
 # fine under the local `nu`, which is exactly the kind of divergence this build
 # exists to avoid.
-nu-std = { version = "0.114.1", default-features = false }
+nu-std = { version = "0.115.1", default-features = false }
 
 uuid = "1"
 

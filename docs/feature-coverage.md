@@ -4,6 +4,13 @@ What Nushell is liked for, and how much of it is here
 *Audited 2026-08-01 against the build in `dist/`, by running each feature rather than
 assuming. Re-run `npm test` and the probes in this file after any version bump.*
 
+*Re-checked 2026-08-31 on the move to Nushell 0.115.1. Nothing in either table moved:
+`npm test` is 229/229 including parity with the local `nu`, `$nu` is still absent (it
+answers "Variable not found" rather than taking the engine down, and bare `use std`
+still fails while `use std/assert` still works), and `http get` behaves exactly as it
+did — which for a browser on the calling thread still means unavailable, for the
+reason in `docs/http-over-fetch.md` rather than anything 0.115 changed.*
+
 The question this answers: someone is considering switching to Nushell, and lands on
 the demo page. Which of the reasons they might switch can they actually see?
 

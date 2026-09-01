@@ -54,7 +54,7 @@ export const GROUPS = [
             { label: "Filter and sort", source: "[[name, score]; [ada, 91] [grace, 99] [alan, 87]]\n| where score > 88\n| sort-by score --reverse" },
             { label: "Group and count", source: "open servers.csv | group-by region | transpose region servers | update servers { length }" },
             { label: "Reduce", source: "[1 2 3 4 5] | reduce { |item, total| $total + $item }" },
-            { label: "Records", source: "{name: nushell, version: 0.114.1, wasm: true} | transpose key value" },
+            { label: "Records", source: "{name: nushell, version: 0.115.1, wasm: true} | transpose key value" },
             { label: "Count the distinct", source: "open servers.csv | get region | uniq --count" },
             { label: "Join two tables on a key", source: `open servers.csv\n| select name region\n| join ([[region, owner]; [us-east, ada] [eu-west, grace] [us-west, alan]]) region` },
             // The argument for structured data made in one example: text that only

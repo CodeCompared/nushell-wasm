@@ -9,13 +9,13 @@
 # --regenerate to write the edits back out as the new patch.
 set -eu
 
-version=0.114.1
-# sha256 of nu-command-0.114.1.crate, which is what cargo verified against the
+version=0.115.1
+# sha256 of nu-command-0.115.1.crate, which is what cargo verified against the
 # crates.io index when it populated the registry cache. To confirm it yourself:
-#     shasum -a 256 ~/.cargo/registry/cache/*/nu-command-0.114.1.crate
+#     shasum -a 256 ~/.cargo/registry/cache/*/nu-command-0.115.1.crate
 # Cargo.lock cannot be the source of truth here — it records no checksum for a
 # package that `[patch.crates-io]` replaces with a path.
-checksum=25da74df2092a7081af7c2b0d7bd2614f82b56f842345d10f08b01f8fd10b7b4
+checksum=80f4b14ed27ecebd6116468167cc87bd31d0ef2b7cbdbfb3f8ed8e00ca9ce2b6
 
 project_directory=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 vendor_directory="$project_directory/vendor/nu-command"

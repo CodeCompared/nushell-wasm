@@ -56,10 +56,43 @@ if [ -z "${WASI_SYSROOT:-}" ]; then
         /usr/share/wasi-sysroot || true)
 fi
 
+# 🚨 HOMEBREW'S LLVM IS OFTEN INSTALLED UNDER A VERSIONED NAME, and looking only
+# for the unversioned one reports "no LLVM" on a machine with three of them:
+# `brew install llvm@22` puts its clang in /opt/homebrew/opt/llvm@22/bin, and
+# /opt/homebrew/opt/llvm does not exist at all unless the unversioned formula is
+# also installed. Newest keg first, since a wasm target present in an older LLVM
+# is present in a newer one.
+newest_versioned_llvm() {
+    for prefix in /opt/homebrew/opt /usr/local/opt; do
+        for keg in $(ls -d "$prefix"/llvm@* 2> /dev/null | sort -t@ -k2 -rn); do
+            if [ -x "$keg/bin/clang" ]; then
+                echo "$keg/bin/clang"
+                return 0
+            fi
+        done
+    done
+    return 1
+}
+
 if [ -z "${WASM_CC:-}" ]; then
+    # Emscripten's bundled LLVM comes last because it is a side effect of having
+    # emscripten rather than a deliberate choice — but it is a real LLVM with the
+    # WebAssembly target built in, so on a machine that has emscripten and no
+    # separate LLVM it is the difference between building and not. Apple's
+    # /usr/bin/clang cannot name wasm32 as a target at all, and the fallback to it
+    # below fails the probe with "No available targets are compatible with triple",
+    # which reads like a broken sysroot rather than the wrong compiler.
     WASM_CC=$(first_existing \
         /opt/homebrew/opt/llvm/bin/clang \
         /usr/local/opt/llvm/bin/clang || true)
+    if [ -z "$WASM_CC" ]; then
+        WASM_CC=$(newest_versioned_llvm || true)
+    fi
+    if [ -z "$WASM_CC" ]; then
+        WASM_CC=$(first_existing \
+            /opt/homebrew/opt/emscripten/libexec/llvm/bin/clang \
+            /usr/local/opt/emscripten/libexec/llvm/bin/clang || true)
+    fi
     if [ -z "$WASM_CC" ]; then
         WASM_CC=$(command -v clang || true)
     fi

@@ -4,7 +4,7 @@ nushell-wasm — Project Context
 What This Is
 ------------
 
-Nushell 0.114.1's own engine crates compiled to WebAssembly, so a real Nushell evaluates
+Nushell 0.115.1's own engine crates compiled to WebAssembly, so a real Nushell evaluates
 snippets in a browser tab with no server — **with a working filesystem**.
 
 Seeded 2026-07-31 from `~/Projects/RubyCompared/tools/nushell-wasm/`, which is what
@@ -78,7 +78,7 @@ wasm32-wasip1` over every dependency it pulls in:
 | crossterm, os_pipe, `open`, notify-debouncer-full, fd-lock (reedline), uu_whoami | uu_cp, uu_mkdir, uu_mktemp, uu_mv, uu_touch, uucore, filetime, which, nix |
 
 So the filesystem commands were never the problem; they were bundled with a terminal and
-a subprocess launcher that are. `patches/nu-command-0.114.1-browser.patch`
+a subprocess launcher that are. `patches/nu-command-0.115.1-browser.patch`
 splits a `filesystem` feature back out of `os`, and `scripts/vendor-nu-command.sh`
 rebuilds `vendor/nu-command` from the crates.io source plus that patch.
 `[patch.crates-io]` in `Cargo.toml` points at it. **`vendor/` is generated and
@@ -191,7 +191,7 @@ gzipped.
 Verifying — Diff Against Local nu
 ---------------------------------
 
-The browser build and the local `nu` are pinned to the **same** 0.114.1 deliberately:
+The browser build and the local `nu` are pinned to the **same** 0.115.1 deliberately:
 that is what makes a local run predictive. The suite exploits it — **149 of 197 tests run a
 snippet in both engines and compare byte for byte**, filesystem and SQLite included, seeded
 from the same files. `tests/demo.test.js` does it for every example on the demo page, so the page

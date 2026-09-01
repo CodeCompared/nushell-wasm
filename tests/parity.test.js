@@ -1,7 +1,7 @@
 // The test that matters most: every snippet here has to produce byte-identical
 // output in the browser build and under the locally installed `nu`.
 //
-// Both are Nushell 0.114.1 on purpose. A snippet that works locally but not in a
+// Both are Nushell 0.115.1 on purpose. A snippet that works locally but not in a
 // browser tab is exactly the failure this project exists to prevent, and eyeballing
 // the two outputs will not catch a stray trailing newline.
 
@@ -16,7 +16,7 @@ import {
     writeSeedFiles,
 } from "./support.js";
 
-const EXPECTED_VERSION = "0.114.1";
+const EXPECTED_VERSION = "0.115.1";
 
 /// Snippets grouped by what they exercise. The filesystem group is new — before the
 /// move to WASI none of those commands were even registered.

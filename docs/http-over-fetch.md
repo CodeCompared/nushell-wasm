@@ -228,7 +228,7 @@ What it turned out to be, 2026-08-12
 All four steps, done. `http get`, `post`, `head`, `put`, `patch`, `delete` and
 `options` all run in the browser. Five pieces:
 
-**The feature split.** `patches/nu-command-0.114.1-browser.patch` grows a third
+**The feature split.** `patches/nu-command-0.115.1-browser.patch` grows a third
 section. `http` holds `ureq`, `multipart-rs` and `uuid`; `network` now means `http`
 plus `dns-lookup`, `update-informer`, and the `port` and `version check` commands,
 which are networking but are not speaking HTTP. `tls` follows `http` but only off
